@@ -1,0 +1,71 @@
+# Defaults for every app. Each app's HelmRelease overrides what it needs.
+# Resource names default to the HelmRelease name (e.g. "github-cms").
+
+nameOverride: ""
+
+image:
+  repository: ""          # required, e.g. registry.nurcahyaari.lab.internal/my-app
+  tag: ""                 # required, e.g. a git SHA
+  pullPolicy: IfNotPresent
+
+replicas: 1
+# RollingUpdate is fine for stateless apps. Use Recreate with persistence,
+# because a ReadWriteOnce volume can only be mounted by one pod at a time.
+strategy: RollingUpdate
+
+port: 8080                # the port the container listens on
+
+# Non-secret config. Rendered into a ConfigMap and loaded with envFrom.
+# Values must be strings, so quote numbers and booleans.
+# Changing these restarts the pods automatically (checksum annotation).
+config: {}
+#  PORT: "8080"
+
+# Names of existing ConfigMaps (e.g. config.yaml in the app folder) to load with envFrom.
+# Like secrets, pods are NOT restarted automatically when these change.
+configMaps: []
+#  - my-app-config
+
+# Names of existing Secrets (e.g. SOPS files in the app folder) to load with envFrom.
+# Pods are NOT restarted automatically when these change; run
+#   kubectl -n apps rollout restart deploy/<name>
+secrets: []
+#  - my-app-secret
+
+# Extra env entries in raw Kubernetes form (valueFrom, fieldRef, ...).
+env: []
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    memory: 256Mi
+
+probes:
+  enabled: true
+  path: /
+  readiness:
+    periodSeconds: 5
+  liveness:
+    initialDelaySeconds: 15
+    periodSeconds: 10
+
+service:
+  port: 80
+
+ingress:
+  enabled: false
+  className: ""           # empty = cluster default (Traefik)
+  host: ""                # e.g. my-app.nurcahyaari.lab.internal
+  annotations: {}
+
+persistence:
+  enabled: false
+  mountPath: /data
+  size: 1Gi
+  storageClass: local-path
+  accessMode: ReadWriteOnce
+
+podSecurityContext: {}
+securityContext: {}

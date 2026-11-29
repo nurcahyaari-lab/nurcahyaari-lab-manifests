@@ -1,0 +1,51 @@
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: github-cms
+  namespace: apps
+spec:
+  interval: 30m
+  chart:
+    spec:
+      chart: ./charts/shared-app
+      # Re-render whenever the chart changes in Git, not only when Chart.yaml's version is bumped
+      reconcileStrategy: Revision
+      sourceRef:
+        kind: GitRepository
+        name: flux-system
+        namespace: flux-system
+  values:
+    image:
+      repository: registry.nurcahyaari.lab.internal/github-cms
+      tag: 843d710
+
+    replicas: 1
+    strategy: Recreate
+    port: 8080
+
+    configMaps:
+      - github-cms-config
+
+    secrets:
+      - github-cms-secret
+
+    resources:
+      requests:
+        cpu: 50m
+        memory: 128Mi
+      limits:
+        memory: 160Mi
+
+    ingress:
+      enabled: true
+      host: github-cms.nurcahyaari.lab.internal
+      annotations:
+        gethomepage.dev/enabled: "true"
+        gethomepage.dev/name: GitHub CMS
+        gethomepage.dev/group: Apps
+        gethomepage.dev/pod-selector: app.kubernetes.io/name=github-cms
+
+    persistence:
+      enabled: true
+      mountPath: /var/data/github-cms
+      size: 1Gi

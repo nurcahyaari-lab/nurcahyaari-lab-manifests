@@ -1,0 +1,12 @@
+# App environment variables (non-secret). Loaded by release.yaml via `configMaps:`.
+# Values must be strings, so quote numbers and booleans.
+# After changing this, restart the app: kubectl -n apps rollout restart deploy/github-cms
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: github-cms-config
+  namespace: apps
+data:
+  SECURE_COOKIE: "false"
+  PORT: "8080"
+  DATA_DIR: /var/data/github-cms

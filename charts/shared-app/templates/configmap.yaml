@@ -1,0 +1,12 @@
+{{- with .Values.config -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "shared-app.name" $ }}
+  labels:
+    {{- include "shared-app.labels" $ | nindent 4 }}
+data:
+  {{- range $k, $v := . }}
+  {{ $k }}: {{ $v | toString | quote }}
+  {{- end }}
+{{- end }}
