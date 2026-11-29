@@ -8,3 +8,4 @@ resources:
   - loadbalancer
   - traefik
   - local-path-provisioner
+  - artifact-registry
