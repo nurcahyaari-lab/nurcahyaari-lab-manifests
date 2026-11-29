@@ -28,6 +28,10 @@ scrape_configs:
           - 192.168.1.23:9100
         labels:
           host: monitoring
+      - targets:
+          - 192.168.1.24:9100
+        labels:
+          host: adguardlxc
 
   # Kubernetes Machine
   - job_name: k8s-node-exporter
@@ -129,3 +133,6 @@ scrape_configs:
       # monitoring
       - targets: ["192.168.1.23:9256"]
         labels: { host: monitoring }
+      # adguardlxc
+      - targets: ["192.168.1.24:9256"]
+        labels: { host: adguardlxc }
