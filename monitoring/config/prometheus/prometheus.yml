@@ -27,7 +27,11 @@ scrape_configs:
       - targets:
           - 192.168.1.23:9100
         labels:
-          host: monitoring
+          host: monitoring-vm
+      - targets:
+          - 192.168.1.24:9100
+        labels:
+          host: adguardlxc
       - targets:
           - 192.168.1.24:9100
         labels:
@@ -132,7 +136,19 @@ scrape_configs:
         labels: { host: k8s-worker }
       # monitoring
       - targets: ["192.168.1.23:9256"]
-        labels: { host: monitoring }
+        labels: { host: monitoring-vm }
       # adguardlxc
       - targets: ["192.168.1.24:9256"]
         labels: { host: adguardlxc }
+
+  # Intel MacBook Pro 2020
+  - job_name: intel-macbook-pro-2020
+    scrape_interval: 15s
+    scrape_timeout: 10s
+    metrics_path: /metrics
+    static_configs:
+      - targets:
+          - "100.89.240.36:9273"
+        labels:
+          device: "intel-macbook-pro-2020"
+          environment: "personal"
