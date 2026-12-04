@@ -1,21 +1,21 @@
-{{- $name := include "shared-app.name" . -}}
+{{- $name := include "apps.name" . -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: {{ $name }}
   labels:
-    {{- include "shared-app.labels" . | nindent 4 }}
+    {{- include "apps.labels" . | nindent 4 }}
 spec:
   replicas: {{ .Values.replicas }}
   strategy:
     type: {{ .Values.strategy }}
   selector:
     matchLabels:
-      {{- include "shared-app.selectorLabels" . | nindent 6 }}
+      {{- include "apps.selectorLabels" . | nindent 6 }}
   template:
     metadata:
       labels:
-        {{- include "shared-app.selectorLabels" . | nindent 8 }}
+        {{- include "apps.selectorLabels" . | nindent 8 }}
       {{- with .Values.config }}
       annotations:
         checksum/config: {{ toJson . | sha256sum }}
@@ -27,7 +27,7 @@ spec:
       {{- end }}
       containers:
         - name: {{ $name }}
-          image: "{{ required "image.repository is required" .Values.image.repository }}:{{ required "image.tag is required" .Values.image.tag }}"
+          image: "{{ required "image.repository is required" .Values.image.repository }}:{{ required "image.revision is required" .Values.image.revision }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           {{- with .Values.securityContext }}
           securityContext:
@@ -36,14 +36,14 @@ spec:
           ports:
             - name: http
               containerPort: {{ .Values.port }}
-          {{- if or .Values.config .Values.configMaps .Values.secrets }}
+          {{- if or .Values.config .Values.configs .Values.secrets }}
           # On duplicate keys the later source wins: config < configMaps < secrets
           envFrom:
             {{- if .Values.config }}
             - configMapRef:
                 name: {{ $name }}
             {{- end }}
-            {{- range .Values.configMaps }}
+            {{- range .Values.configs }}
             - configMapRef:
                 name: {{ . }}
             {{- end }}

@@ -5,7 +5,7 @@ nameOverride: ""
 
 image:
   repository: ""          # required, e.g. registry.nurcahyaari.lab.internal/my-app
-  tag: ""                 # required, e.g. a git SHA
+  revision: ""            # required, e.g. a git SHA
   pullPolicy: IfNotPresent
 
 replicas: 1
@@ -23,7 +23,7 @@ config: {}
 
 # Names of existing ConfigMaps (e.g. config.yaml in the app folder) to load with envFrom.
 # Like secrets, pods are NOT restarted automatically when these change.
-configMaps: []
+configs: []
 #  - my-app-config
 
 # Names of existing Secrets (e.g. SOPS files in the app folder) to load with envFrom.

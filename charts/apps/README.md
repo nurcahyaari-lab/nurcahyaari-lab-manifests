@@ -9,7 +9,7 @@ optional ConfigMap, Ingress and PVC. All defaults and options are in
 ```
 apps/<app>/
   kustomization.yaml
-  helmrelease.yaml
+  release.yaml
   secret.sops.yaml      # optional
 ```
 
@@ -24,7 +24,7 @@ resources:
   - helmrelease.yaml
 ```
 
-`helmrelease.yaml`: the release name becomes every resource's name.
+`release.yaml`: the release name becomes every resource's name.
 
 ```yaml
 apiVersion: helm.toolkit.fluxcd.io/v2
@@ -45,7 +45,7 @@ spec:
   values:
     image:
       repository: registry.nurcahyaari.lab.internal/<app>
-      tag: <git-sha>
+      revision: <git-sha>
     port: 8080
     config: {}            # non-secret env vars inline (strings); auto-restarts on change
     configMaps: []        # or: names of ConfigMaps in the app folder (e.g. config.yaml)

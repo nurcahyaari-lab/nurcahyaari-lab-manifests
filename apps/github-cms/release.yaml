@@ -7,7 +7,7 @@ spec:
   interval: 30m
   chart:
     spec:
-      chart: ./charts/shared-app
+      chart: ./charts/apps
       # Re-render whenever the chart changes in Git, not only when Chart.yaml's version is bumped
       reconcileStrategy: Revision
       sourceRef:
@@ -16,14 +16,14 @@ spec:
         namespace: flux-system
   values:
     image:
-      repository: registry.nurcahyaari.lab.internal/github-cms
-      tag: 6d3eba7
+      repository: "registry.nurcahyaari.lab.internal/github-cms"
+      revision: "6d3eba7"
 
     replicas: 1
     strategy: Recreate
     port: 8080
 
-    configMaps:
+    configs:
       - github-cms-config
 
     secrets:
