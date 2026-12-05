@@ -17,13 +17,13 @@ spec:
   values:
     image:
       repository: "registry.nurcahyaari.lab.internal/github-cms"
-      revision: "6d3eba1"
+      revision: "6d3eba7"
 
     replicas: 1
     strategy: Recreate
     port: 8080
 
-    configs:
+    configMaps:
       - github-cms-config
 
     secrets:
