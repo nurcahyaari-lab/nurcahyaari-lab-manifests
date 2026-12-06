@@ -20,6 +20,13 @@ spec:
       containers:
         - name: docker
           image: docker:dind
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              cpu: 2
+              memory: 4Gi
           securityContext:
             privileged: true
           ports:
