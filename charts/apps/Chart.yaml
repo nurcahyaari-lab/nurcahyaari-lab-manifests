@@ -2,4 +2,4 @@ apiVersion: v2
 name: apps
 description: Generic charts for deploying applications
 type: application
-version: 0.1.2
+version: 0.1.3
