@@ -32,3 +32,11 @@ spec:
             - dockerd
             - --host=unix:///var/run/docker.sock
             - --host=tcp://0.0.0.0:2375
+          volumeMounts:
+            - name: docker-socket
+              mountPath: /var/lib/docker
+      volumes:
+        - name: docker-socket
+          hostPath:
+            path: /var/lib/dind
+            type: DirectoryOrCreate
