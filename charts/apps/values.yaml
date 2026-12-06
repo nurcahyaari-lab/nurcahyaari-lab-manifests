@@ -45,17 +45,17 @@ resources:
     memory: 256Mi
 
 # Optional
-probes:
-  readiness:
-    httpGet:
-      path: /readyz
-      port: http
-  liveness:
-    httpGet:
-      path: /healthz
-      port: http
-      initialDelaySeconds: 15
-      periodSeconds: 10
+# probes:
+#   readiness:
+#     httpGet:
+#       path: /readyz
+#       port: http
+#   liveness:
+#     httpGet:
+#       path: /healthz
+#       port: http
+#       initialDelaySeconds: 15
+#       periodSeconds: 10
 
 # Optional
 service:
