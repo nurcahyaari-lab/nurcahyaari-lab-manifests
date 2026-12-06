@@ -45,14 +45,16 @@ resources:
     memory: 256Mi
 
 probes:
-  enabled: true
   readiness:
-    path: /
-    periodSeconds: 5
+    httpGet:
+      path: /readyz
+      port: http
   liveness:
-    path: /
-    initialDelaySeconds: 15
-    periodSeconds: 10
+    httpGet:
+      path: /healthz
+      port: http
+      initialDelaySeconds: 15
+      periodSeconds: 10
 
 service:
   port: 80

@@ -25,9 +25,15 @@ spec:
 
     probes:
       readiness:
-        path: /readyz
-        port: http
-        periodSeconds: 5
+        httpGet:
+          path: /readyz
+          port: http
+      liveness:
+        httpGet:
+          path: /healthz
+          port: http
+        initialDelaySeconds: 15
+        periodSeconds: 10
 
     resources:
       requests:
