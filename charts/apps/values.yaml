@@ -69,6 +69,7 @@ ingress:
 
 persistence:
   enabled: false
+  existingClaim: ""       # contoh: ollama-storage
   mountPath: /data
   size: 1Gi
   storageClass: local-path
@@ -81,5 +82,4 @@ endpointSlice:
   port:
     name: http
     number: 8080
-  addresses:
-    - 192.198.1.1
+  addresses: []
