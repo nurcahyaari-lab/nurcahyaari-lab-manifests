@@ -9,3 +9,4 @@ resources:
   - traefik
   - local-path-provisioner
   - artifact-registry
+  - sketaker
