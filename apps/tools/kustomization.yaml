@@ -6,4 +6,3 @@ resources:
   - homepage
   - grafana
   - radar
-  - docker
