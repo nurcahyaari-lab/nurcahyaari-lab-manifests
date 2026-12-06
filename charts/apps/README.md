@@ -36,7 +36,7 @@ spec:
   interval: 30m
   chart:
     spec:
-      chart: ./charts/shared-app
+      chart: ./charts/apps
       reconcileStrategy: Revision
       sourceRef:
         kind: GitRepository
@@ -68,7 +68,7 @@ sops --encrypt --in-place apps/<app>/secret.sops.yaml
 ## Preview what an app renders
 
 ```sh
-yq '.spec.values' apps/<app>/release.yaml | helm template <app> charts/shared-app -f -
+yq '.spec.values' apps/<app>/release.yaml | helm template <app> charts/apps -f -
 ```
 
 Needs `yq` (`brew install yq`).

@@ -1,0 +1,17 @@
+{{- with .Values.endpointSlice -}}
+apiVersion: discovery.k8s.io/v1
+kind: EndpointSlice
+metadata:
+  name: {{ include "apps.name" $ }}
+  labels:
+    {{- include "apps.labels" $ | nindent 4 }}
+addressType: IPv4
+ports:
+  - name: {{ .port.name }}
+    port: {{ .port.number }}
+endpoints:
+  - addresses:
+    {{- range .addresses }}
+      - {{ . }}
+    {{- end}}
+{{- end }}

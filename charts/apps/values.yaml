@@ -4,8 +4,10 @@
 nameOverride: ""
 
 image:
-  repository: ""          # required, e.g. registry.nurcahyaari.lab.internal/my-app
-  revision: ""            # required, e.g. a git SHA
+  # required, e.g. registry.nurcahyaari.lab.internal/my-app
+  repository: "registry.nurcahyaari.lab.internal/my-app"
+  # required, e.g. a git SHA
+  revision: "v1.0.0"
   pullPolicy: IfNotPresent
 
 replicas: 1
@@ -69,3 +71,10 @@ persistence:
 
 podSecurityContext: {}
 securityContext: {}
+
+endpointSlice:
+  port:
+    name: http
+    number: 8080
+  addresses:
+    - 192.198.1.1

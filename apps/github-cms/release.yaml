@@ -23,7 +23,7 @@ spec:
     strategy: Recreate
     port: 8080
 
-    configMaps:
+    configs:
       - github-cms-config
 
     secrets:
