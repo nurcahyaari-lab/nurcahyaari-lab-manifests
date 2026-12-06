@@ -1,0 +1,57 @@
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: ollama
+  namespace: ollama
+spec:
+  interval: 30m
+  chart:
+    spec:
+      chart: ./charts/apps
+      # Re-render whenever the chart changes in Git, not only when Chart.yaml's version is bumped
+      reconcileStrategy: Revision
+      sourceRef:
+        kind: GitRepository
+        name: flux-system
+        namespace: flux-system
+  values:
+    image:
+      repository: ollama/ollama
+      revision: latest
+
+    replicas: 1
+    # Recreate, not RollingUpdate: the volume is ReadWriteOnce and can only be
+    # mounted by one pod at a time
+    strategy: Recreate
+    port: 11434
+
+    service:
+      # Keep 11434 so Open WebUI's http://ollama:11434 stays valid
+      port: 11434
+
+    config:
+      OLLAMA_CONTEXT_LENGTH: "16384"
+
+    resources:
+      requests:
+        cpu: "2"
+        memory: 8Gi
+      limits:
+        cpu: "4"
+        memory: 12Gi
+
+    probes:
+      enabled: true
+      path: /
+      readiness:
+        initialDelaySeconds: 15
+        periodSeconds: 5
+      liveness:
+        initialDelaySeconds: 30
+        periodSeconds: 10
+
+    persistence:
+      enabled: true
+      # Reuse the volume that already holds the downloaded models
+      existingClaim: ollama-storage
+      mountPath: /root/.ollama

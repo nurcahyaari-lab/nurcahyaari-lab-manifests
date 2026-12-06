@@ -1,0 +1,34 @@
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: grafana
+  namespace: tools
+spec:
+  interval: 30m
+  chart:
+    spec:
+      chart: ./charts/apps
+      reconcileStrategy: Revision
+      sourceRef:
+        kind: GitRepository
+        name: flux-system
+        namespace: flux-system
+  values:
+    service:
+      # Grafana listens on 3000 on the machine below; keep the Service on 3000
+      port: 3000
+
+    # Grafana runs outside the cluster. Filling addresses tells the chart to
+    # skip the Deployment, render the Service without a selector, and label the
+    # EndpointSlice so it attaches to that Service.
+    endpointSlice:
+      port:
+        # Must stay "http": Service and EndpointSlice are matched by port name
+        name: http
+        number: 3000
+      addresses:
+        - 192.168.1.23
+
+    ingress:
+      enabled: true
+      host: grafana.nurcahyaari.lab.internal

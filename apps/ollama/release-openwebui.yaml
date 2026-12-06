@@ -1,0 +1,70 @@
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: openweb-ui
+  namespace: ollama
+spec:
+  interval: 30m
+  chart:
+    spec:
+      chart: ./charts/apps
+      reconcileStrategy: Revision
+      sourceRef:
+        kind: GitRepository
+        name: flux-system
+        namespace: flux-system
+  values:
+    image:
+      repository: ghcr.io/open-webui/open-webui
+      revision: latest
+
+    replicas: 1
+    strategy: Recreate
+    port: 8080
+
+    service:
+      port: 8080
+
+    config:
+      OLLAMA_BASE_URL: "http://ollama:11434"
+
+    resources:
+      requests:
+        cpu: 1000m
+        memory: 128Mi
+      limits:
+        cpu: 2000m
+        memory: 1Gi
+
+    probes:
+      enabled: true
+      path: /
+      readiness:
+        initialDelaySeconds: 5
+        periodSeconds: 5
+        timeoutSeconds: 2
+        failureThreshold: 3
+      liveness:
+        # The chart has no startupProbe; the old manifest allowed ~5 minutes to
+        # start via startupProbe, so that grace moves here
+        initialDelaySeconds: 300
+        periodSeconds: 10
+        timeoutSeconds: 2
+        failureThreshold: 5
+
+    ingress:
+      enabled: true
+      host: chat.nurcahyaari.lab.internal
+      annotations:
+        gethomepage.dev/enabled: "true"
+        gethomepage.dev/name: Chat
+        gethomepage.dev/description: Open WebUI · local LLMs via Ollama
+        gethomepage.dev/group: Apps
+        gethomepage.dev/icon: open-webui.png
+        # The chart labels pods app.kubernetes.io/name, not app
+        gethomepage.dev/pod-selector: app.kubernetes.io/name=openweb-ui
+
+    persistence:
+      enabled: true
+      existingClaim: openwebui-storage
+      mountPath: /app/backend/data
