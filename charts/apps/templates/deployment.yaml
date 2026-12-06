@@ -60,15 +60,15 @@ spec:
           resources:
             {{- toYaml . | nindent 12 }}
           {{- end }}
-          {{- if .Values.probes.enabled }}
+          {{- if .Values.probes }}
           readinessProbe:
             httpGet:
-              path: {{ .Values.probes.path }}
+              path: {{ .Values.probes.readiness.path }}
               port: http
             {{- toYaml .Values.probes.readiness | nindent 12 }}
           livenessProbe:
             httpGet:
-              path: {{ .Values.probes.path }}
+              path: {{ .Values.probes.liveness.path }}
               port: http
             {{- toYaml .Values.probes.liveness | nindent 12 }}
           {{- end }}

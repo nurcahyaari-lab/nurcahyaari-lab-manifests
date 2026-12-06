@@ -46,10 +46,11 @@ resources:
 
 probes:
   enabled: true
-  path: /
   readiness:
+    path: /
     periodSeconds: 5
   liveness:
+    path: /
     initialDelaySeconds: 15
     periodSeconds: 10
 
