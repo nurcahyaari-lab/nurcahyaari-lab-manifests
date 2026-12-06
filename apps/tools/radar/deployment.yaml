@@ -1,0 +1,142 @@
+---
+# Source: radar/templates/deployment.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: radar
+  labels:
+    helm.sh/chart: radar-1.23.1
+    app.kubernetes.io/name: radar
+    app.kubernetes.io/instance: radar
+    app.kubernetes.io/version: "1.23.1"
+    app.kubernetes.io/managed-by: Helm
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: radar
+      app.kubernetes.io/instance: radar
+  template:
+    metadata:
+      annotations:
+        checksum/rbac: af01c29c03e371a426ccdaedf5b1e040d2ae5d4a34fabcbc65575c8369387214
+        checksum/operator-settings: 53d0bd0d7dcc4f7d177829026f9f473fd8a5b5cd328c483a883de9a70ba33f1f
+      labels:
+        app.kubernetes.io/name: radar
+        app.kubernetes.io/instance: radar
+    spec:
+      serviceAccountName: radar
+      securityContext:
+        fsGroup: 65532
+        runAsGroup: 65532
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: radar
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+              - ALL
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 65532
+          image: "ghcr.io/skyhook-io/radar:1.23.1"
+          imagePullPolicy: IfNotPresent
+          args:
+            - --port=9280
+            - --listen-address=0.0.0.0
+            - --no-browser
+            - "--allowed-hosts=radar.tools"
+            - --timeline-storage=memory
+            - --history-limit=10000
+          ports:
+            - name: http
+              containerPort: 9280
+              protocol: TCP
+          env:
+            - name: RADAR_SUBSTRATE_API_ENABLED
+              value: "true"
+            - name: RADAR_SUBSTRATE_ENDPOINT
+              value: "api.ate-system.svc:443"
+            - name: RADAR_SUBSTRATE_SERVER_NAME
+              value: "api.ate-system.svc"
+            - name: RADAR_SUBSTRATE_ATESPACES
+              value: ""
+            - name: RADAR_OPERATOR_SETTINGS_FILE
+              value: /etc/radar/operator/settings.json
+            - name: HELM_CACHE_HOME
+              value: "/tmp/helm/cache"
+            - name: HELM_CONFIG_HOME
+              value: "/tmp/helm/config"
+            - name: HELM_DATA_HOME
+              value: "/tmp/helm/data"
+            - name: MY_POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            # Downward-API identity. Always emitted: Radar needs to know which
+            # object it is for read-only self-description (Cloud connect
+            # handoff), which carries no RBAC implication. Whether it may
+            # actually patch itself is decided by the apiserver against
+            # rbac.selfUpgrade's Role — never by an env marker, which a
+            # Hub image-only self-upgrade would leave stale.
+            - name: MY_POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            # Pin the in-cluster reachability probe to radar's own deployed image.
+            # This is the no-RBAC fallback for when the runtime self-read of radar's
+            # pod can't run; an explicit --reachability-image / config still wins,
+            # and the self-read (radar's live pod image) is preferred when available.
+            - name: RADAR_IMAGE
+              value: "ghcr.io/skyhook-io/radar:1.23.1"
+            - name: MY_DEPLOYMENT_NAME
+              value: radar
+            # The Helm release name, reported to Radar Cloud on connect so the
+            # dashboard's token-rotation command targets this release instead
+            # of assuming `radar`. Read-only self-description, like the two above.
+            - name: RADAR_HELM_RELEASE
+              value: "radar"
+          livenessProbe:
+            httpGet:
+              path: "/api/health"
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: "/api/health"
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          resources:
+            limits:
+              cpu: 2
+              memory: 1Gi
+            requests:
+              cpu: 200m
+              memory: 256Mi
+          volumeMounts:
+            - name: operator-settings
+              mountPath: /etc/radar/operator
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+            - name: home
+              mountPath: /home/nonroot
+      volumes:
+        - name: operator-settings
+          configMap:
+            name: radar-operator-settings
+        - name: tmp
+          emptyDir: {}
+        - name: home
+          emptyDir: {}
+

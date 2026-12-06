@@ -1,0 +1,17 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: radar-ingress
+  namespace: tools
+spec:
+  rules:
+    - host: "radar.nurcahyaari.lab.internal"
+      http:
+        paths:
+          - path: "/"
+            pathType: Prefix
+            backend:
+              service:
+                name: radar
+                port:
+                  number: 9280

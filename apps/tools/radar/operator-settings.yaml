@@ -1,0 +1,18 @@
+---
+# Source: radar/templates/operator-settings.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: radar-operator-settings
+  labels:
+    helm.sh/chart: radar-1.23.1
+    app.kubernetes.io/name: radar
+    app.kubernetes.io/instance: radar
+    app.kubernetes.io/version: "1.23.1"
+    app.kubernetes.io/managed-by: Helm
+data:
+  settings.json: |
+    {
+      "version": 1
+    }
+

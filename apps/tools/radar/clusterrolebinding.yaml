@@ -1,0 +1,21 @@
+---
+# Source: radar/templates/clusterrolebinding.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: radar
+  labels:
+    helm.sh/chart: radar-1.23.1
+    app.kubernetes.io/name: radar
+    app.kubernetes.io/instance: radar
+    app.kubernetes.io/version: "1.23.1"
+    app.kubernetes.io/managed-by: Helm
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: radar
+subjects:
+  - kind: ServiceAccount
+    name: radar
+    namespace: tools
+
