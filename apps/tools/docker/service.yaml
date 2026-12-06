@@ -3,10 +3,6 @@ kind: Service
 metadata:
   name: docker-in-docker
   namespace: tools
-  annotations:
-    tailscale.com/expose: "true"
-    tailscale.com/hostname: "dind"
-    tailscale.com/tags: "tag:dind"
 spec:
   type: NodePort
   selector:
