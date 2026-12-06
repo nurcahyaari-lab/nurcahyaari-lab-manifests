@@ -10,7 +10,7 @@ metadata:
 spec:
   type: ClusterIP
   selector:
-    - app: docker-in-docker
+    app: docker-in-docker
   ports:
     - name: docker
       port: 2375
