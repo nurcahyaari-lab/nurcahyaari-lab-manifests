@@ -44,6 +44,7 @@ resources:
   limits:
     memory: 256Mi
 
+# Optional
 probes:
   readiness:
     httpGet:
@@ -56,6 +57,7 @@ probes:
       initialDelaySeconds: 15
       periodSeconds: 10
 
+# Optional
 service:
   port: 80
 
