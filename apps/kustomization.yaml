@@ -5,3 +5,4 @@ resources:
   - tools
   - ollama
   - github-cms
+  - docker
