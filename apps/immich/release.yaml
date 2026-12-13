@@ -38,6 +38,16 @@ spec:
       enabled: true
 
     server:
+      persistence:
+        external:
+          enabled: true
+          type: hostPath
+          # I put into /mnt/data because currently I mount /mnt/data to a different virtual disk
+          hostPath: /mnt/data
+          hostPathType: Directory
+          globalMounts:
+            - path: /mnt/data
+              readOnly: true
       ingress:
         main:
           enabled: true
