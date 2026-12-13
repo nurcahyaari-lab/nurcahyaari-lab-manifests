@@ -1,0 +1,63 @@
+
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: immich
+  namespace: apps
+spec:
+  interval: 30m
+  chartRef:
+    kind: OCIRepository
+    name: immich
+  values:
+    controllers:
+      main:
+        containers:
+          main:
+            env:
+              DB_HOSTNAME: immich-pg-rw.immich.svc.cluster.local
+              DB_DATABASE_NAME: immich
+              DB_USERNAME:
+                valueFrom:
+                  secretKeyRef:
+                    name: immich-pg-app
+                    key: username
+              DB_PASSWORD:
+                valueFrom:
+                  secretKeyRef:
+                    name: immich-pg-app
+                    key: password
+              DB_VECTOR_EXTENSION: vectorchord
+
+    immich:
+      persistence:
+        library:
+          existingClaim: immich-library
+
+    valkey:
+      enabled: true
+
+    server:
+      ingress:
+        main:
+          enabled: true
+          annotations:
+            gethomepage.dev/enabled: "true"
+            gethomepage.dev/name: Immich
+            gethomepage.dev/description: Photo & video backup
+            gethomepage.dev/group: Apps
+            gethomepage.dev/icon: immich.png
+          hosts:
+            - host: photos.nurcahyaari.lab.internal
+              paths:
+                - path: /
+                  service:
+                    identifier: main
+
+    machine-learning:
+      persistence:
+        cache:
+          enabled: true
+          type: persistentVolumeClaim
+          size: 10Gi
+          accessMode: ReadWriteOnce
