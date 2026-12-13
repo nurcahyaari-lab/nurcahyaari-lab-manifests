@@ -1,0 +1,28 @@
+replicaCount: 1
+
+crds:
+  create: true
+
+config:
+  # watch Cluster resources in every namespace, so apps can keep their DB next to them
+  clusterWide: true
+  maxConcurrentReconciles: 2
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 128Mi
+  limits:
+    memory: 256Mi
+
+monitoring:
+  # PodMonitor needs the Prometheus Operator CRDs, which this cluster doesn't have
+  # (Prometheus runs on the monitoring VM). Keep it off, or the release fails.
+  podMonitorEnabled: false
+
+  grafanaDashboard:
+    create: true
+    namespace: cnpg-system
+    configMapName: cnpg-grafana-dashboard
+    sidecarLabel: grafana_dashboard
+    sidecarLabelValue: "1"

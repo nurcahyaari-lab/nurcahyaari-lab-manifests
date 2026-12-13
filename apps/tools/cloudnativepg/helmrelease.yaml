@@ -17,10 +17,11 @@ spec:
   chart:
     spec:
       chart: cloudnative-pg
-      version: 1.31.0
+      version: 0.30.0
       sourceRef:
         kind: HelmRepository
         name: cloudnativepg
-      valuesFrom:
-        - kind: ConfigMap
-          name: cloudnativepg-values
+  valuesFrom:
+    - kind: ConfigMap
+      name: cloudnativepg-values
+      valuesKey: values.yaml
