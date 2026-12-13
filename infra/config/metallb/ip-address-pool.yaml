@@ -15,3 +15,7 @@ metadata:
 spec:
   ipAddressPools:
     - default
+  nodeSelectors:
+    - matchExpressions:
+        - key: role.nurcahyaari.lab/part-time
+          operator: DoesNotExist
