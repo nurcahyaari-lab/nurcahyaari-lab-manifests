@@ -5,3 +5,7 @@ resources:
   - node-exporter.yaml
   - external-prometheus.yaml
   - kube-state-metrics
+# Temporary: stops the `infrastructure` Flux Kustomization from deleting these
+# objects while they move to the `monitoring` Kustomization. Remove once both are Ready.
+commonAnnotations:
+  kustomize.toolkit.fluxcd.io/prune: disabled

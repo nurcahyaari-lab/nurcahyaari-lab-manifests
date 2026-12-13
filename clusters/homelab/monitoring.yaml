@@ -1,0 +1,20 @@
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: monitoring
+  namespace: flux-system
+spec:
+  interval: 10m
+  retryInterval: 1m
+  timeout: 5m
+  sourceRef:
+    kind: GitRepository
+    name: flux-system
+  path: ./infra/monitoring
+  prune: true
+  # No need to wait for the resources to be ready.
+  # Make it waiting will cause the reconciliation to fail, 
+  # Due to the fact that k8s-worker-ai node is a part time node that runs only when I need it, and it is not always available.
+  # I set it not 24/7 because of the power consumption and noise
+  # also it'll creep up the electricity bil if I leave it on 24/7
+  wait: false
