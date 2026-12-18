@@ -3,6 +3,10 @@ kind: PersistentVolumeClaim
 metadata:
   name: ollama-storage
   namespace: ollama
+  annotations:
+    # Flux boleh melupakan manifest ini, tapi jangan menghapus volumenya:
+    # HelmRelease memakainya ulang lewat persistence.existingClaim
+    kustomize.toolkit.fluxcd.io/prune: disabled
 spec:
   accessModes:
     - ReadWriteOnce
@@ -15,6 +19,8 @@ kind: PersistentVolumeClaim
 metadata:
   name: openwebui-storage
   namespace: ollama
+  annotations:
+    kustomize.toolkit.fluxcd.io/prune: disabled
 spec:
   accessModes: [ReadWriteOnce]
   resources:

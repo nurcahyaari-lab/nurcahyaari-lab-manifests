@@ -1,3 +1,4 @@
+{{- if not .Values.endpointSlice.addresses -}}
 {{- $name := include "apps.name" . -}}
 apiVersion: apps/v1
 kind: Deployment
@@ -83,5 +84,6 @@ spec:
       volumes:
         - name: data
           persistentVolumeClaim:
-            claimName: {{ $name }}-data
+            claimName: {{ .Values.persistence.existingClaim | default (printf "%s-data" $name) }}
       {{- end }}
+{{- end }}

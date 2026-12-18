@@ -6,8 +6,10 @@ metadata:
     {{- include "apps.labels" . | nindent 4 }}
 spec:
   type: ClusterIP
+  {{- if not .Values.endpointSlice.addresses }}
   selector:
     {{- include "apps.selectorLabels" . | nindent 4 }}
+  {{- end }}
   ports:
     - name: http
       port: {{ .Values.service.port }}
