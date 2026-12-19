@@ -16,13 +16,13 @@ spec:
   interval: 30m
   chart:
     spec:
-      chart: nvidia-k8s-device-plugin
+      chart: nvidia-device-plugin
       version: 0.20.2
       sourceRef:
         kind: HelmRepository
         name: nvidia-k8s-device-plugin
   values:
-    - tolerations:
-        - effect: NoSchedule
-          key: role.nurcahyaari.lab/gpu-node
-          operator: Exists
+    tolerations:
+      - effect: NoSchedule
+        key: role.nurcahyaari.lab/gpu-node
+        operator: Exists
