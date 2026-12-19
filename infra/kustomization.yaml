@@ -9,3 +9,4 @@ resources:
   - local-path-provisioner
   - artifact-registry
   - sketaker
+  - nvidia-k8s-device-plugin
