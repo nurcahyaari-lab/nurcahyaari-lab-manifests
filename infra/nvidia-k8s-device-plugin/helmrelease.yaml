@@ -21,3 +21,8 @@ spec:
       sourceRef:
         kind: HelmRepository
         name: nvdp
+  values:
+    - tolerations:
+        - effect: NoSchedule
+          key: role.nurcahyaari.lab/gpu-node
+          operator: Exists
