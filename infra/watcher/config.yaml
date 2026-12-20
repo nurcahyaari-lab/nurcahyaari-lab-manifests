@@ -5,6 +5,12 @@ metadata:
   namespace: watcher
 data:
   watcher.js: |
+    const log = {
+      info: (...args) => console.log(new Date().toISOString(), '[INFO]', ...args),
+      warn: (...args) => console.warn(new Date().toISOString(), '[WARN]', ...args),
+      error: (...args) => console.error(new Date().toISOString(), '[ERROR]', ...args),
+    };
+
     const dgram = require("dgram");
     const fs = require("fs");
     const https = require("https");
@@ -21,7 +27,7 @@ data:
       "/api/v1/pods?watch=true&fieldSelector=status.phase%3DPending";
 
     if (!/^[0-9a-fA-F]{12}$/.test(TARGET_MAC)) {
-      console.error("Invalid or missing TARGET_MAC env var.");
+      log.error("Invalid or missing TARGET_MAC env var.");
       process.exit(1);
     }
 
@@ -30,7 +36,7 @@ data:
     function sendWol() {
       const now = Date.now();
       if (now - lastWake < COOLDOWN_MS) {
-        console.log("Cooldown active, skipping WoL packet.");
+        log.log("Cooldown active, skipping WoL packet.");
         return;
       }
 
@@ -44,7 +50,7 @@ data:
             console.error("Failed to send WoL packet:", err.message);
           } else {
             lastWake = Date.now();
-            console.log(`Sent WoL packet to ${TARGET_MAC} via ${BROADCAST_IP}:${WOL_PORT}`);
+            log.log(`Sent WoL packet to ${TARGET_MAC} via ${BROADCAST_IP}:${WOL_PORT}`);
           }
           sock.close();
         });
@@ -71,7 +77,7 @@ data:
       const token = fs.readFileSync(TOKEN_PATH, "utf8").trim();
       const ca = fs.readFileSync(CA_PATH);
 
-      console.log(`Watching for Pending Pods targeting ${TARGET_NODE}...`);
+      log.log(`Watching for Pending Pods targeting ${TARGET_NODE}...`);
 
       const req = https.request(
         {
@@ -106,7 +112,7 @@ data:
                 const pod = event.object;
                 if (needsAiNode(pod)) {
                   const name = pod?.metadata?.name || "unknown";
-                  console.log(`Pending GPU/AI pod detected: ${name}`);
+                  log.log(`Pending GPU/AI pod detected: ${name}`);
                   sendWol();
                 }
               } catch (err) {
@@ -116,7 +122,7 @@ data:
           });
 
           res.on("end", () => {
-            console.log("Watch stream ended; reconnecting in 5s...");
+            log.log("Watch stream ended; reconnecting in 5s...");
             setTimeout(watch, 5000);
           });
         }
