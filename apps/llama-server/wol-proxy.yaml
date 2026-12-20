@@ -49,7 +49,7 @@ data:
 
     const MAC = process.env.TARGET_MAC;
     const BROADCAST_IP = process.env.BROADCAST_IP || "192.168.1.255";
-    const UPSTREAM_HOST = process.env.UPSTREAM_HOST || "llama-server.ai.svc.cluster.local";
+    const UPSTREAM_HOST = process.env.UPSTREAM_HOST || "llama-server.llama-server.svc.cluster.local";
     const UPSTREAM_PORT = Number(process.env.UPSTREAM_PORT || 8080);
     const WORKER_AI_IP = process.env.WORKER_AI_IP;
     const IDLE_TIMEOUT_MS = Number(process.env.IDLE_TIMEOUT_MIN || 15) * 60 * 1000;
