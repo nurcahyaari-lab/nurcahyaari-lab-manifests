@@ -26,7 +26,7 @@ spec:
         - containerPort: 8080
         env:
         - name: ENABLE_OLLAMA_API
-          value: false
+          value: "false"
         - name: OPENAI_API_BASE_URL
           value: http://llama-proxy.ai.svc.cluster.local:8000/v1
         - name: AIOHTTP_CLIENT_TIMEOUT
