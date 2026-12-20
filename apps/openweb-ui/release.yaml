@@ -30,7 +30,7 @@ spec:
         - name: OPENAI_API_BASE_URL
           value: http://llama-proxy.ai.svc.cluster.local:8000/v1
         - name: AIOHTTP_CLIENT_TIMEOUT
-          value: 240
+          value: "240"
         volumeMounts:
           - name: webui-data
             mountPath: /app/backend/data
