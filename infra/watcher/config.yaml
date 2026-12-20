@@ -10,7 +10,7 @@ data:
     const https = require("https");
 
     const TARGET_NODE = process.env.TARGET_NODE || "worker-ai";
-    const TARGET_MAC = (process.env.TARGET_MAC || "").replace(/[:-]/g, "");
+    const TARGET_MAC = (process.env.MAC_ADDR || "").replace(/[:-]/g, "");
     const BROADCAST_IP = process.env.BROADCAST_IP || "192.168.1.255";
     const WOL_PORT = Number(process.env.WOL_PORT || 9);
     const COOLDOWN_MS = Number(process.env.COOLDOWN_SECONDS || 180) * 1000;
