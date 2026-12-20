@@ -4,7 +4,7 @@ metadata:
   labels:
     app: openweb-ui
   name: openweb-ui
-  namespace: ollama
+  namespace: apps
 spec:
   replicas: 1
   selector:
@@ -25,8 +25,12 @@ spec:
         ports:
         - containerPort: 8080
         env:
-        - name: OLLAMA_BASE_URL
-          value: http://ollama:11434
+        - name: ENABLE_OLLAMA_API
+          value: false
+        - name: OPENAI_API_BASE_URL
+          value: http://llama-proxy.ai.svc.cluster.local:8000/v1
+        - name: AIOHTTP_CLIENT_TIMEOUT
+          value: 240
         volumeMounts:
           - name: webui-data
             mountPath: /app/backend/data

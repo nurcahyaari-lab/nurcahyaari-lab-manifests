@@ -1,0 +1,236 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: wol-proxy
+  namespace: llama-server
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: llama-scaler
+  namespace: llama-server
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments", "deployments/scale"]
+    resourceNames: ["llama-server"]
+    verbs: ["get", "patch", "update"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: wol-proxy-scaler
+  namespace: llama-server
+subjects:
+  - kind: ServiceAccount
+    name: wol-proxy
+    namespace: llama-server
+roleRef:
+  kind: Role
+  name: llama-scaler
+  apiGroup: rbac.authorization.k8s.io
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: wol-proxy-script
+  namespace: llama-server
+data:
+  server.js: |
+    const http = require("http");
+    const https = require("https");
+    const dgram = require("dgram");
+    const fs = require("fs");
+    const { execFile } = require("child_process");
+
+    const MAC = process.env.TARGET_MAC;
+    const BROADCAST_IP = process.env.BROADCAST_IP || "192.168.1.255";
+    const UPSTREAM_HOST = process.env.UPSTREAM_HOST || "llama-server.ai.svc.cluster.local";
+    const UPSTREAM_PORT = Number(process.env.UPSTREAM_PORT || 8080);
+    const WORKER_AI_IP = process.env.WORKER_AI_IP;
+    const IDLE_TIMEOUT_MS = Number(process.env.IDLE_TIMEOUT_MIN || 15) * 60 * 1000;
+    const WAKE_TIMEOUT_MS = Number(process.env.WAKE_TIMEOUT_SEC || 180) * 1000;
+
+    let lastRequestAt = 0;
+    let isScaledUp = false;
+    let wakingPromise = null;
+
+    function sendWoL(mac, broadcastIp) {
+      const clean = mac.replace(/[:-]/g, "");
+      const macBuf = Buffer.from(clean, "hex");
+      const packet = Buffer.alloc(6 + 16 * 6, 0xff);
+      for (let i = 0; i < 16; i++) macBuf.copy(packet, 6 + i * 6);
+      const sock = dgram.createSocket("udp4");
+      sock.once("listening", () => {
+        sock.setBroadcast(true);
+        sock.send(packet, 0, packet.length, 9, broadcastIp, () => sock.close());
+      });
+      sock.bind();
+      console.log(`[wol] sent magic packet to ${mac} via ${broadcastIp}`);
+    }
+
+    function setReplicas(replicas) {
+      const token = fs.readFileSync("/var/run/secrets/kubernetes.io/serviceaccount/token", "utf8");
+      const ca = fs.readFileSync("/var/run/secrets/kubernetes.io/serviceaccount/ca.crt");
+      const body = JSON.stringify({ spec: { replicas } });
+      return new Promise((resolve, reject) => {
+        const req = https.request({
+          hostname: "kubernetes.default.svc",
+          port: 443,
+          path: "/apis/apps/v1/namespaces/ai/deployments/llama-server/scale",
+          method: "PATCH",
+          ca,
+          headers: {
+            Authorization: `Bearer ${token}`,
+            "Content-Type": "application/merge-patch+json",
+            "Content-Length": Buffer.byteLength(body),
+          },
+        }, (res) => {
+          res.resume();
+          res.on("end", () => {
+            isScaledUp = replicas > 0;
+            console.log(`[k8s] set llama-server replicas=${replicas} (HTTP ${res.statusCode})`);
+            resolve();
+          });
+        });
+        req.on("error", reject);
+        req.write(body);
+        req.end();
+      });
+    }
+
+    function checkHealth() {
+      return new Promise((resolve) => {
+        const req = http.get({ hostname: UPSTREAM_HOST, port: UPSTREAM_PORT, path: "/health", timeout: 2000 }, (res) => {
+          res.resume();
+          resolve(res.statusCode === 200);
+        });
+        req.on("error", () => resolve(false));
+        req.on("timeout", () => { req.destroy(); resolve(false); });
+      });
+    }
+
+    async function ensureAwake() {
+      if (await checkHealth()) return true;
+      if (wakingPromise) return wakingPromise;
+      wakingPromise = (async () => {
+        sendWoL(MAC, BROADCAST_IP);
+        await setReplicas(1);
+        const deadline = Date.now() + WAKE_TIMEOUT_MS;
+        while (Date.now() < deadline) {
+          if (await checkHealth()) return true;
+          await new Promise((r) => setTimeout(r, 3000));
+        }
+        return false;
+      })().finally(() => { wakingPromise = null; });
+      return wakingPromise;
+    }
+
+    function shutdownWorker() {
+      if (!WORKER_AI_IP) return;
+      execFile("ssh", [
+        "-i", "/ssh/id_ed25519",
+        "-o", "StrictHostKeyChecking=no",
+        "-o", "ConnectTimeout=5",
+        `root@${WORKER_AI_IP}`,
+      ], (err) => {
+        if (err) console.log(`[ssh] shutdown returned: ${err.message}`);
+        else console.log("[ssh] triggered poweroff on worker-ai");
+      });
+    }
+
+    setInterval(async () => {
+      if (!isScaledUp || lastRequestAt === 0) return;
+      if (Date.now() - lastRequestAt > IDLE_TIMEOUT_MS) {
+        console.log("[idle] timeout reached, scaling to zero and powering off");
+        await setReplicas(0);
+        setTimeout(shutdownWorker, 5000);
+      }
+    }, 30_000);
+
+    const server = http.createServer(async (req, res) => {
+      // Do not wake the GPU PC for healthchecks/favicon probes
+      if (req.url === "/healthz") {
+        res.writeHead(200);
+        return res.end("ok");
+      }
+      lastRequestAt = Date.now();
+      const ready = await ensureAwake();
+      if (!ready) {
+        res.writeHead(504, { "Content-Type": "application/json" });
+        return res.end(JSON.stringify({ error: "worker-ai wake timeout" }));
+      }
+      lastRequestAt = Date.now();
+      const proxyReq = http.request({
+        hostname: UPSTREAM_HOST,
+        port: UPSTREAM_PORT,
+        path: req.url,
+        method: req.method,
+        headers: { ...req.headers, host: `${UPSTREAM_HOST}:${UPSTREAM_PORT}` },
+      }, (proxyRes) => {
+        res.writeHead(proxyRes.statusCode, proxyRes.headers);
+        proxyRes.pipe(res, { end: true });
+      });
+      proxyReq.on("error", (err) => {
+        res.writeHead(502);
+        res.end(err.message);
+      });
+      req.pipe(proxyReq, { end: true });
+    });
+
+    server.listen(8000, "0.0.0.0", () => console.log("[proxy] listening on :8000"));
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: wol-proxy
+  namespace: llama-server
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: wol-proxy
+  template:
+    metadata:
+      labels:
+        app: wol-proxy
+    spec:
+      serviceAccountName: wol-proxy
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      nodeSelector:
+        kubernetes.io/hostname: <YOUR_THINKCENTRE_WORKER_NODE_NAME>
+      containers:
+        - name: proxy
+          image: node:22-alpine
+          command: ["sh", "-c", "apk add --no-cache openssh-client && node /app/server.js"]
+          env:
+            - name: BROADCAST_IP
+              value: "192.168.1.255"
+            - name: WORKER_AI_IP
+              value: "192.168.1.6"
+            - name: IDLE_TIMEOUT_MIN
+              value: "15"
+            - name: WAKE_TIMEOUT_SEC
+              value: "180"
+          envFrom:
+            - secretRef:
+                name: wol-proxy-secret
+          volumeMounts:
+            - name: script
+              mountPath: /app
+      volumes:
+        - name: script
+          configMap:
+            name: wol-proxy-script
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: llama-proxy
+  namespace: llama-server
+spec:
+  selector:
+    app: wol-proxy
+  ports:
+    - port: 8000
+      targetPort: 8000

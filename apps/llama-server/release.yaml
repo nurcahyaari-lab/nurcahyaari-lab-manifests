@@ -1,0 +1,64 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: llama-server
+  namespace: apps
+  annotations:
+    prometheus.io/scrape: "true"
+    prometheus.io/port: "11434"
+    prometheus.io/path: "/metrics"
+spec:
+  replicas: 0
+  selector:
+    matchLabels:
+      app: llama-server
+  template:
+    metadata:
+      labels:
+        app: llama-server
+    spec:
+      nodeSelector:
+        hardware: gpu
+      tolerations:
+        - key: "nvidia.com/gpu"
+          operator: "Exists"
+          effect: "NoSchedule"
+      containers:
+        - name: llama-server
+          image: ghcr.io/ggml-org/llama.cpp:server-cuda
+          args:
+            - "--host"
+            - "0.0.0.0"
+            - "--port"
+            - "8080"
+          env:
+            - name: LLAMA_CACHE
+              value: "/models"
+            - name: LLAMA_ARG_HF_REPO
+              value: "unsloth/Qwen3.6-35B-A3B-GGUF:UD-IQ3_XXS"
+            - name: LLAMA_ARG_N_GPU_LAYERS
+              value: "99"
+            - name: LLAMA_ARG_CTX_SIZE
+              value: "32768"
+            - name: LLAMA_ARG_FLASH_ATTN
+              value: "1"
+          ports:
+            - containerPort: 8080
+              name: http
+          resources:
+            limits:
+              nvidia.com/gpu: 1
+          volumeMounts:
+            - name: model-cache
+              mountPath: /models
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            initialDelaySeconds: 10
+            periodSeconds: 5
+      volumes:
+        - name: model-cache
+          hostPath:
+            path: /opt/llama-models
+            type: DirectoryOrCreate

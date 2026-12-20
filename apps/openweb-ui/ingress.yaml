@@ -2,11 +2,11 @@ apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
   name: openweb-ui
-  namespace: ollama
+  namespace: apps
   annotations:
     gethomepage.dev/enabled: "true"
     gethomepage.dev/name: Chat
-    gethomepage.dev/description: Open WebUI · local LLMs via Ollama
+    gethomepage.dev/description: Open WebUI · local LLMs via llama-server
     gethomepage.dev/group: Apps
     gethomepage.dev/icon: open-webui.png
     gethomepage.dev/pod-selector: app=open-webui

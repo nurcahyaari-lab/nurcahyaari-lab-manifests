@@ -3,6 +3,7 @@ kind: Kustomization
 resources:
   - namespace.yaml
   - tools
-  - ollama
   - github-cms
   - immich
+  - ollama
+  - llama-server
