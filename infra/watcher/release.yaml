@@ -26,7 +26,7 @@ spec:
             - name: TARGET_NODE
               value: "k8s-worker-ai"
             - name: BROADCAST_IP
-              value: "192.168.1.255"          # Replace with your LAN broadcast IP
+              value: "192.168.1.255"
             - name: COOLDOWN_SECONDS
               value: "180"
           envFrom:
