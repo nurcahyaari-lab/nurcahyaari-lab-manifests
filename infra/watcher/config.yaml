@@ -52,6 +52,9 @@ data:
     }
 
     function needsAiNode(pod) {
+      const owners = pod?.metadata?.ownerReferences || [];
+      if (owners.some((o) => o.kind === "DaemonSet")) return false;
+
       const spec = pod?.spec || {};
       if (spec.nodeSelector?.["kubernetes.io/hostname"] === TARGET_NODE) return true;
       if (spec.nodeName === TARGET_NODE) return true;
