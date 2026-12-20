@@ -5,5 +5,5 @@ resources:
   - tools
   - github-cms
   - immich
-  - ollama
+  - openweb-ui
   - llama-server

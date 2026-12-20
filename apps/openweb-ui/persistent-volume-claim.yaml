@@ -3,7 +3,7 @@ apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: openwebui-storage
-  namespace: ollama
+  namespace: apps
 spec:
   accessModes: [ReadWriteOnce]
   resources:
