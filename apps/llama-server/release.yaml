@@ -2,7 +2,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: llama-server
-  namespace: apps
+  namespace: llama-server
   annotations:
     prometheus.io/scrape: "true"
     prometheus.io/port: "11434"
