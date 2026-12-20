@@ -93,7 +93,7 @@ data:
           res.resume();
           res.on("end", () => {
             isScaledUp = replicas > 0;
-            log.info(`[k8s] set llama-server replicas=${replicas} (HTTP ${res.statusCode})`);
+            log.info(`[k8s] set llama-server replicas=${replicas} (HTTP ${res.statusCode}) ${res.statusCode >= 400 ? data : ""}`);
             resolve();
           });
         });
