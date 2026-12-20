@@ -20,9 +20,12 @@ spec:
       nodeSelector:
         hardware: gpu
       tolerations:
-        - key: "nvidia.com/gpu"
-          operator: "Exists"
-          effect: "NoSchedule"
+        - effect: NoSchedule
+          key: role.nurcahyaari.lab/gpu-node
+          operator: Exists
+        - key: role.nurcahyaari.lab/part-time
+          operator: Exists
+          effect: NoSchedule
       containers:
         - name: llama-server
           image: ghcr.io/ggml-org/llama.cpp:server-cuda
