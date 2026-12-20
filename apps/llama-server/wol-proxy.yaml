@@ -21,9 +21,9 @@ metadata:
   name: wol-proxy-scaler
   namespace: llama-server
 subjects:
-- kind: ServiceAccount
-  name: wol-proxy
-  namespace: llama-server
+  - kind: ServiceAccount
+    name: wol-proxy
+    namespace: llama-server
 roleRef:
   kind: Role
   name: llama-scaler
@@ -81,7 +81,7 @@ data:
         const req = https.request({
           hostname: "kubernetes.default.svc",
           port: 443,
-          path: "/apis/apps/v1/namespaces/ai/deployments/llama-server/scale",
+          path: "/apis/apps/v1/namespaces/llama-server/deployments/llama-server/scale",
           method: "PATCH",
           ca,
           headers: {
