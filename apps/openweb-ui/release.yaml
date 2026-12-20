@@ -6,7 +6,8 @@ metadata:
   name: openweb-ui
   namespace: apps
 spec:
-  strategy: Recreate
+  strategy:
+    type: Recreate
   replicas: 1
   selector:
     matchLabels:
