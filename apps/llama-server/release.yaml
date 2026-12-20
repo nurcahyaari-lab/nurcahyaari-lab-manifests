@@ -17,8 +17,6 @@ spec:
       labels:
         app: llama-server
     spec:
-      nodeSelector:
-        hardware: gpu
       tolerations:
         - effect: NoSchedule
           key: role.nurcahyaari.lab/gpu-node
