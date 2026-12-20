@@ -1,0 +1,134 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ai-worker-watcher-script
+  namespace: watcher
+data:
+  watcher.js: |
+    const dgram = require("dgram");
+    const fs = require("fs");
+    const https = require("https");
+
+    const TARGET_NODE = process.env.TARGET_NODE || "worker-ai";
+    const TARGET_MAC = (process.env.TARGET_MAC || "").replace(/[:-]/g, "");
+    const BROADCAST_IP = process.env.BROADCAST_IP || "192.168.1.255";
+    const WOL_PORT = Number(process.env.WOL_PORT || 9);
+    const COOLDOWN_MS = Number(process.env.COOLDOWN_SECONDS || 180) * 1000;
+
+    const TOKEN_PATH = "/var/run/secrets/kubernetes.io/serviceaccount/token";
+    const CA_PATH = "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt";
+    const WATCH_PATH =
+      "/api/v1/pods?watch=true&fieldSelector=status.phase%3DPending";
+
+    if (!/^[0-9a-fA-F]{12}$/.test(TARGET_MAC)) {
+      console.error("Invalid or missing TARGET_MAC env var.");
+      process.exit(1);
+    }
+
+    let lastWake = 0;
+
+    function sendWol() {
+      const now = Date.now();
+      if (now - lastWake < COOLDOWN_MS) {
+        console.log("Cooldown active, skipping WoL packet.");
+        return;
+      }
+
+      const packet = Buffer.from("FF".repeat(6) + TARGET_MAC.repeat(16), "hex");
+      const sock = dgram.createSocket("udp4");
+
+      sock.bind(() => {
+        sock.setBroadcast(true);
+        sock.send(packet, WOL_PORT, BROADCAST_IP, (err) => {
+          if (err) {
+            console.error("Failed to send WoL packet:", err.message);
+          } else {
+            lastWake = Date.now();
+            console.log(`Sent WoL packet to ${TARGET_MAC} via ${BROADCAST_IP}:${WOL_PORT}`);
+          }
+          sock.close();
+        });
+      });
+    }
+
+    function needsAiNode(pod) {
+      const spec = pod?.spec || {};
+      if (spec.nodeSelector?.["kubernetes.io/hostname"] === TARGET_NODE) return true;
+      if (spec.nodeName === TARGET_NODE) return true;
+
+      const containers = spec.containers || [];
+      return containers.some((c) => {
+        const limits = c.resources?.limits || {};
+        const requests = c.resources?.requests || {};
+        return "nvidia.com/gpu" in limits || "nvidia.com/gpu" in requests;
+      });
+    }
+
+    function watch() {
+      const token = fs.readFileSync(TOKEN_PATH, "utf8").trim();
+      const ca = fs.readFileSync(CA_PATH);
+
+      console.log(`Watching for Pending Pods targeting ${TARGET_NODE}...`);
+
+      const req = https.request(
+        {
+          hostname: "kubernetes.default.svc",
+          path: WATCH_PATH,
+          method: "GET",
+          ca,
+          headers: { Authorization: `Bearer ${token}` },
+          timeout: 300000,
+        },
+        (res) => {
+          if (res.statusCode !== 200) {
+            console.error(`Watch returned HTTP ${res.statusCode}; reconnecting in 5s...`);
+            res.resume();
+            setTimeout(watch, 5000);
+            return;
+          }
+
+          let buffer = "";
+          res.setEncoding("utf8");
+
+          res.on("data", (chunk) => {
+            buffer += chunk;
+            const lines = buffer.split("\n");
+            buffer = lines.pop();
+
+            for (const line of lines) {
+              if (!line.trim()) continue;
+              try {
+                const event = JSON.parse(line);
+                if (event.type !== "ADDED" && event.type !== "MODIFIED") continue;
+                const pod = event.object;
+                if (needsAiNode(pod)) {
+                  const name = pod?.metadata?.name || "unknown";
+                  console.log(`Pending GPU/AI pod detected: ${name}`);
+                  sendWol();
+                }
+              } catch (err) {
+                console.error("Failed to parse watch event:", err.message);
+              }
+            }
+          });
+
+          res.on("end", () => {
+            console.log("Watch stream ended; reconnecting in 5s...");
+            setTimeout(watch, 5000);
+          });
+        }
+      );
+
+      req.on("timeout", () => {
+        req.destroy(new Error("Watch stream timeout"));
+      });
+
+      req.on("error", (err) => {
+        console.error(`Watch error (${err.message}); reconnecting in 5s...`);
+        setTimeout(watch, 5000);
+      });
+
+      req.end();
+    }
+
+    watch();

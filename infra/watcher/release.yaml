@@ -1,0 +1,42 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ai-worker-watcher
+  namespace: watcher
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: ai-worker-watcher
+  template:
+    metadata:
+      labels:
+        app: ai-worker-watcher
+    spec:
+      serviceAccountName: ai-worker-watcher
+      nodeSelector:
+        kubernetes.io/hostname: worker-node
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      containers:
+        - name: watcher
+          image: node:26-slim
+          command: ["node", "/app/watcher.js"]
+          env:
+            - name: TARGET_NODE
+              value: "k8s-worker-ai"
+            - name: BROADCAST_IP
+              value: "192.168.1.255"          # Replace with your LAN broadcast IP
+            - name: COOLDOWN_SECONDS
+              value: "180"
+          envFrom:
+            - secretRef:
+                name: secret.sops.yaml
+          volumeMounts:
+            - name: script
+              mountPath: /app
+              readOnly: true
+      volumes:
+        - name: script
+          configMap:
+            name: ai-worker-watcher-script
