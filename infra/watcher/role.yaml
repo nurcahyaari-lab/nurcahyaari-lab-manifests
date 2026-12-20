@@ -24,6 +24,6 @@ subjects:
     name: ai-worker-watcher
     namespace: watcher
 roleRef:
-  kind: Role
+  kind: ClusterRole
   name: ai-worker-watcher
   apiGroup: rbac.authorization.k8s.io
