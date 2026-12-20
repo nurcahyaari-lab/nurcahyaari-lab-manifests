@@ -36,6 +36,11 @@ metadata:
   namespace: llama-server
 data:
   server.js: |
+    const log = {
+      info: (...args) => console.log(new Date().toISOString(), '[INFO]', ...args),
+      warn: (...args) => console.warn(new Date().toISOString(), '[WARN]', ...args),
+      error: (...args) => console.error(new Date().toISOString(), '[ERROR]', ...args),
+    };
     const http = require("http");
     const https = require("https");
     const dgram = require("dgram");
@@ -198,7 +203,7 @@ spec:
       hostNetwork: true
       dnsPolicy: ClusterFirstWithHostNet
       nodeSelector:
-        kubernetes.io/hostname: <YOUR_THINKCENTRE_WORKER_NODE_NAME>
+        kubernetes.io/hostname: k8s-worker
       containers:
         - name: proxy
           image: node:22-alpine
