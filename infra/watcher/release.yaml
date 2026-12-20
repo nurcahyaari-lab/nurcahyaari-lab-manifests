@@ -15,7 +15,7 @@ spec:
     spec:
       serviceAccountName: ai-worker-watcher
       nodeSelector:
-        kubernetes.io/hostname: worker-node
+        kubernetes.io/hostname: k8s-worker
       hostNetwork: true
       dnsPolicy: ClusterFirstWithHostNet
       containers:
