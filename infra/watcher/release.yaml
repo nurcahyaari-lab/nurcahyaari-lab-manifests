@@ -31,7 +31,7 @@ spec:
               value: "180"
           envFrom:
             - secretRef:
-                name: secret.sops.yaml
+                name: ai-worker-watcher-secret
           volumeMounts:
             - name: script
               mountPath: /app
