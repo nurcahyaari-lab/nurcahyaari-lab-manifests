@@ -90,7 +90,8 @@ data:
             "Content-Length": Buffer.byteLength(body),
           },
         }, (res) => {
-          res.resume();
+          let data = "";
+          res.on("data", (chunk) => (data += chunk));
           res.on("end", () => {
             isScaledUp = replicas > 0;
             log.info(`[k8s] set llama-server replicas=${replicas} (HTTP ${res.statusCode}) ${res.statusCode >= 400 ? data : ""}`);
@@ -153,8 +154,10 @@ data:
     }, 30_000);
 
     const server = http.createServer(async (req, res) => {
+      const pathname = new URL(req.url, "http://localhost").pathname.replace(/\/+$/, "");
+
       // Do not wake the GPU PC for healthchecks/favicon probes
-      if (req.url === "/healthz") {
+      if (pathname === "/healthz") {
         res.writeHead(200);
         return res.end("ok");
       }
