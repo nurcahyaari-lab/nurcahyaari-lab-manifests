@@ -11,15 +11,26 @@ data:
       error: (...args) => console.error(new Date().toISOString(), '[ERROR]', ...args),
     };
 
+    const { execFile } = require("child_process");
     const dgram = require("dgram");
     const fs = require("fs");
     const https = require("https");
 
-    const TARGET_NODE = process.env.TARGET_NODE || "worker-ai";
+    const TARGET_NODE = process.env.TARGET_NODE || "k8s-worker-ai";
     const TARGET_MAC = (process.env.MAC_ADDR || "").replace(/[:-]/g, "");
     const BROADCAST_IP = process.env.BROADCAST_IP || "192.168.1.255";
     const WOL_PORT = Number(process.env.WOL_PORT || 9);
     const COOLDOWN_MS = Number(process.env.COOLDOWN_SECONDS || 180) * 1000;
+
+    const WORKER_AI_IP = process.env.WORKER_AI_IP || "";
+    const SSH_USER = process.env.SSH_USER || "root";
+    const SSH_KEY_PATH = process.env.SSH_KEY_PATH || "/ssh/id_ed25519";
+    const IDLE_SHUTDOWN_MINUTES = Number(process.env.IDLE_SHUTDOWN_MINUTES || 20);
+    const IDLE_SHUTDOWN_MS = IDLE_SHUTDOWN_MINUTES * 60 * 1000;
+    const GRACE_MINUTES = Number(process.env.GRACE_MINUTES || 5);
+    const GRACE_MS = GRACE_MINUTES * 60 * 1000;
+    const CHECK_INTERVAL_MS = Number(process.env.CHECK_INTERVAL_SECONDS || 30) * 1000;
+    const SHUTDOWN_RETRY_COOLDOWN_MS = 2 * 60 * 1000;
 
     const TOKEN_PATH = "/var/run/secrets/kubernetes.io/serviceaccount/token";
     const CA_PATH = "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt";
@@ -27,11 +38,14 @@ data:
       "/api/v1/pods?watch=true&fieldSelector=status.phase%3DPending";
 
     if (!/^[0-9a-fA-F]{12}$/.test(TARGET_MAC)) {
-      log.error("Invalid or missing TARGET_MAC env var.");
+      log.error("Invalid or missing MAC_ADDR env var.");
       process.exit(1);
     }
 
     let lastWake = 0;
+    let idleSince = null;
+    let lastShutdownAttempt = 0;
+    let reconciling = false;
 
     function sendWol() {
       const now = Date.now();
@@ -47,7 +61,7 @@ data:
         sock.setBroadcast(true);
         sock.send(packet, WOL_PORT, BROADCAST_IP, (err) => {
           if (err) {
-            console.error("Failed to send WoL packet:", err.message);
+            log.error("Failed to send WoL packet:", err.message);
           } else {
             lastWake = Date.now();
             log.info(`Sent WoL packet to ${TARGET_MAC} via ${BROADCAST_IP}:${WOL_PORT}`);
@@ -57,9 +71,15 @@ data:
       });
     }
 
-    function needsAiNode(pod) {
+    function isDaemonOrStaticPod(pod) {
       const owners = pod?.metadata?.ownerReferences || [];
-      if (owners.some((o) => o.kind === "DaemonSet")) return false;
+      if (owners.some((o) => o.kind === "DaemonSet")) return true;
+      if (pod?.metadata?.annotations?.["kubernetes.io/config.mirror"]) return true;
+      return false;
+    }
+
+    function needsAiNode(pod) {
+      if (isDaemonOrStaticPod(pod)) return false;
 
       const spec = pod?.spec || {};
       if (spec.nodeSelector?.["kubernetes.io/hostname"] === TARGET_NODE) return true;
@@ -71,6 +91,150 @@ data:
         const requests = c.resources?.requests || {};
         return "nvidia.com/gpu" in limits || "nvidia.com/gpu" in requests;
       });
+    }
+
+    function k8sGet(path) {
+      const token = fs.readFileSync(TOKEN_PATH, "utf8").trim();
+      const ca = fs.readFileSync(CA_PATH);
+
+      return new Promise((resolve, reject) => {
+        const req = https.request(
+          {
+            hostname: "kubernetes.default.svc",
+            path,
+            method: "GET",
+            ca,
+            headers: { Authorization: `Bearer ${token}` },
+            timeout: 10_000,
+          },
+          (res) => {
+            let raw = "";
+            res.setEncoding("utf8");
+            res.on("data", (chunk) => (raw += chunk));
+            res.on("end", () => {
+              let data = null;
+              try { data = raw ? JSON.parse(raw) : null; } catch { data = raw; }
+              resolve({ statusCode: res.statusCode, data });
+            });
+          }
+        );
+        req.on("timeout", () => req.destroy(new Error("k8s API request timeout")));
+        req.on("error", reject);
+        req.end();
+      });
+    }
+
+    function shutdownWorker() {
+      if (!WORKER_AI_IP) {
+        log.warn("[shutdown] WORKER_AI_IP is not set; skipping poweroff");
+        return;
+      }
+      if (!fs.existsSync(SSH_KEY_PATH)) {
+        log.warn(`[shutdown] SSH key not found at ${SSH_KEY_PATH}; mount secret ai-worker-watcher-ssh to enable auto-shutdown`);
+        return;
+      }
+
+      lastShutdownAttempt = Date.now();
+      log.info(`[shutdown] requesting safe poweroff on ${TARGET_NODE} (${WORKER_AI_IP})`);
+
+      execFile(
+        "ssh",
+        [
+          "-i", SSH_KEY_PATH,
+          "-o", "StrictHostKeyChecking=no",
+          "-o", "UserKnownHostsFile=/dev/null",
+          "-o", "BatchMode=yes",
+          "-o", "ConnectTimeout=5",
+          `${SSH_USER}@${WORKER_AI_IP}`,
+          "/usr/local/sbin/k8s-safe-poweroff",
+        ],
+        { timeout: 15_000 },
+        (err, stdout, stderr) => {
+          const out = (stdout || "").trim();
+          const errOut = (stderr || "").trim();
+          if (out) log.info(`[shutdown] remote stdout: ${out}`);
+          if (err) {
+            log.info(`[shutdown] ssh exited (${err.code ?? err.message})${errOut ? `: ${errOut}` : ""}`);
+          } else {
+            log.info(`[shutdown] safe poweroff command completed on ${TARGET_NODE}`);
+          }
+        }
+      );
+    }
+
+    async function reconcileShutdown() {
+      if (reconciling) return;
+      reconciling = true;
+      try {
+        const nodeRes = await k8sGet(`/api/v1/nodes/${encodeURIComponent(TARGET_NODE)}`);
+        if (nodeRes.statusCode !== 200) {
+          if (idleSince !== null) {
+            log.info(`[idle] node ${TARGET_NODE} unavailable (HTTP ${nodeRes.statusCode}), resetting timer`);
+            idleSince = null;
+          }
+          return;
+        }
+
+        const conditions = nodeRes.data?.status?.conditions || [];
+        const readyCond = conditions.find((c) => c.type === "Ready");
+        if (!readyCond || readyCond.status !== "True") {
+          if (idleSince !== null) {
+            log.info(`[idle] node ${TARGET_NODE} is not Ready, resetting timer`);
+            idleSince = null;
+          }
+          return;
+        }
+
+        const readySince = readyCond.lastTransitionTime
+          ? Date.parse(readyCond.lastTransitionTime)
+          : 0;
+        if (readySince > 0 && Date.now() - readySince < GRACE_MS) {
+          idleSince = null;
+          return;
+        }
+
+        const podsRes = await k8sGet("/api/v1/pods");
+        if (podsRes.statusCode !== 200 || !Array.isArray(podsRes.data?.items)) {
+          log.warn(`[idle] failed to list pods (HTTP ${podsRes.statusCode})`);
+          return;
+        }
+
+        const activePods = podsRes.data.items.filter((pod) => {
+          if (isDaemonOrStaticPod(pod)) return false;
+          const phase = pod.status?.phase;
+          if (phase === "Succeeded" || phase === "Failed") return false;
+          if (pod.spec?.nodeName === TARGET_NODE) return true;
+          if (phase === "Pending" && needsAiNode(pod)) return true;
+          return false;
+        });
+
+        if (activePods.length > 0) {
+          if (idleSince !== null) {
+            const names = activePods.map((p) => `${p.metadata?.namespace}/${p.metadata?.name}`).join(", ");
+            log.info(`[idle] active workload(s) on ${TARGET_NODE} (${names}), cancelling shutdown countdown`);
+            idleSince = null;
+          }
+          return;
+        }
+
+        const now = Date.now();
+        if (idleSince === null) {
+          idleSince = now;
+          log.info(`[idle] no active workloads on ${TARGET_NODE}, starting ${IDLE_SHUTDOWN_MINUTES}m shutdown countdown`);
+          return;
+        }
+
+        const idleMs = now - idleSince;
+        if (idleMs >= IDLE_SHUTDOWN_MS && now - lastShutdownAttempt >= SHUTDOWN_RETRY_COOLDOWN_MS) {
+          const idleMin = Math.floor(idleMs / 60_000);
+          log.info(`[idle] ${TARGET_NODE} has had no workloads for ${idleMin}m (>= ${IDLE_SHUTDOWN_MINUTES}m)`);
+          shutdownWorker();
+        }
+      } catch (err) {
+        log.error(`[idle] reconcile failed: ${err.message}`);
+      } finally {
+        reconciling = false;
+      }
     }
 
     function watch() {
@@ -90,7 +254,7 @@ data:
         },
         (res) => {
           if (res.statusCode !== 200) {
-            console.error(`Watch returned HTTP ${res.statusCode}; reconnecting in 5s...`);
+            log.error(`Watch returned HTTP ${res.statusCode}; reconnecting in 5s...`);
             res.resume();
             setTimeout(watch, 5000);
             return;
@@ -113,10 +277,11 @@ data:
                 if (needsAiNode(pod)) {
                   const name = pod?.metadata?.name || "unknown";
                   log.info(`Pending GPU/AI pod detected: ${name}`);
+                  idleSince = null;
                   sendWol();
                 }
               } catch (err) {
-                console.error("Failed to parse watch event:", err.message);
+                log.error("Failed to parse watch event:", err.message);
               }
             }
           });
@@ -133,7 +298,7 @@ data:
       });
 
       req.on("error", (err) => {
-        console.error(`Watch error (${err.message}); reconnecting in 5s...`);
+        log.error(`Watch error (${err.message}); reconnecting in 5s...`);
         setTimeout(watch, 5000);
       });
 
@@ -141,3 +306,5 @@ data:
     }
 
     watch();
+    setInterval(reconcileShutdown, CHECK_INTERVAL_MS);
+    reconcileShutdown();

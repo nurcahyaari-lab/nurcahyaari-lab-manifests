@@ -14,6 +14,9 @@ rules:
     resources: ["deployments", "deployments/scale"]
     resourceNames: ["llama-server"]
     verbs: ["get", "patch", "update"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -45,21 +48,29 @@ data:
     const https = require("https");
     const dgram = require("dgram");
     const fs = require("fs");
-    const { execFile } = require("child_process");
 
     const MAC = process.env.TARGET_MAC;
     const BROADCAST_IP = process.env.BROADCAST_IP || "192.168.1.255";
     const UPSTREAM_HOST = process.env.UPSTREAM_HOST || "llama-server.llama-server.svc.cluster.local";
     const UPSTREAM_PORT = Number(process.env.UPSTREAM_PORT || 8080);
-    const WORKER_AI_IP = process.env.WORKER_AI_IP;
     const IDLE_TIMEOUT_MS = Number(process.env.IDLE_TIMEOUT_MIN || 15) * 60 * 1000;
     const WAKE_TIMEOUT_MS = Number(process.env.WAKE_TIMEOUT_SEC || 180) * 1000;
 
-    let lastRequestAt = 0;
-    let isScaledUp = false;
+    const TERMINAL_WAITING_REASONS = new Set([
+      "CrashLoopBackOff",
+      "ImagePullBackOff",
+      "ErrImagePull",
+      "InvalidImageName",
+      "CreateContainerConfigError",
+    ]);
+
+    let lastActivityAt = 0;
+    let activeRequests = 0;
     let wakingPromise = null;
+    let idleCheckRunning = false;
 
     function sendWoL(mac, broadcastIp) {
+      if (!mac) return;
       const clean = mac.replace(/[:-]/g, "");
       const macBuf = Buffer.from(clean, "hex");
       const packet = Buffer.alloc(6 + 16 * 6, 0xff);
@@ -73,35 +84,87 @@ data:
       log.info(`[wol] sent magic packet to ${mac} via ${broadcastIp}`);
     }
 
-    function setReplicas(replicas) {
-      const token = fs.readFileSync("/var/run/secrets/kubernetes.io/serviceaccount/token", "utf8");
+    function k8sRequest(method, path, bodyObj) {
+      const token = fs.readFileSync("/var/run/secrets/kubernetes.io/serviceaccount/token", "utf8").trim();
       const ca = fs.readFileSync("/var/run/secrets/kubernetes.io/serviceaccount/ca.crt");
-      const body = JSON.stringify({ spec: { replicas } });
+      const body = bodyObj !== undefined ? JSON.stringify(bodyObj) : null;
+      const headers = { Authorization: `Bearer ${token}` };
+      if (body !== null) {
+        headers["Content-Type"] = "application/merge-patch+json";
+        headers["Content-Length"] = Buffer.byteLength(body);
+      }
+
       return new Promise((resolve, reject) => {
         const req = https.request({
           hostname: "kubernetes.default.svc",
           port: 443,
-          path: "/apis/apps/v1/namespaces/llama-server/deployments/llama-server/scale",
-          method: "PATCH",
+          path,
+          method,
           ca,
-          headers: {
-            Authorization: `Bearer ${token}`,
-            "Content-Type": "application/merge-patch+json",
-            "Content-Length": Buffer.byteLength(body),
-          },
+          headers,
+          timeout: 10_000,
         }, (res) => {
-          let data = "";
-          res.on("data", (chunk) => (data += chunk));
+          let raw = "";
+          res.on("data", (chunk) => (raw += chunk));
           res.on("end", () => {
-            isScaledUp = replicas > 0;
-            log.info(`[k8s] set llama-server replicas=${replicas} (HTTP ${res.statusCode}) ${res.statusCode >= 400 ? data : ""}`);
-            resolve();
+            let data = null;
+            try { data = raw ? JSON.parse(raw) : null; } catch { data = raw; }
+            resolve({ statusCode: res.statusCode, data });
           });
         });
+        req.on("timeout", () => req.destroy(new Error("k8s API request timeout")));
         req.on("error", reject);
-        req.write(body);
+        if (body !== null) req.write(body);
         req.end();
       });
+    }
+
+    async function getReplicas() {
+      const { statusCode, data } = await k8sRequest(
+        "GET",
+        "/apis/apps/v1/namespaces/llama-server/deployments/llama-server/scale"
+      );
+      if (statusCode !== 200) {
+        throw new Error(`getReplicas failed with HTTP ${statusCode}`);
+      }
+      return Number(data?.spec?.replicas || 0);
+    }
+
+    async function setReplicas(replicas) {
+      const { statusCode, data } = await k8sRequest(
+        "PATCH",
+        "/apis/apps/v1/namespaces/llama-server/deployments/llama-server/scale",
+        { spec: { replicas } }
+      );
+      log.info(`[k8s] set llama-server replicas=${replicas} (HTTP ${statusCode}) ${statusCode >= 400 ? JSON.stringify(data) : ""}`);
+    }
+
+    async function isLlamaStarting() {
+      const { statusCode, data } = await k8sRequest(
+        "GET",
+        "/api/v1/namespaces/llama-server/pods?labelSelector=app%3Dllama-server"
+      );
+      if (statusCode !== 200 || !Array.isArray(data?.items)) return false;
+
+      for (const pod of data.items) {
+        if (pod.metadata?.deletionTimestamp) continue;
+        const phase = pod.status?.phase;
+        const statuses = [
+          ...(pod.status?.initContainerStatuses || []),
+          ...(pod.status?.containerStatuses || []),
+        ];
+        const hasTerminalError = statuses.some(
+          (s) => TERMINAL_WAITING_REASONS.has(s.state?.waiting?.reason)
+        );
+        if (hasTerminalError) continue;
+
+        if (phase === "Pending") return true;
+        if (phase === "Running") {
+          const allReady = statuses.length > 0 && statuses.every((s) => s.ready === true);
+          if (!allReady) return true;
+        }
+      }
+      return false;
     }
 
     function checkHealth() {
@@ -131,25 +194,42 @@ data:
       return wakingPromise;
     }
 
-    function shutdownWorker() {
-      if (!WORKER_AI_IP) return;
-      execFile("ssh", [
-        "-i", "/ssh/id_ed25519",
-        "-o", "StrictHostKeyChecking=no",
-        "-o", "ConnectTimeout=5",
-        `root@${WORKER_AI_IP}`,
-      ], (err) => {
-        if (err) log.info(`[ssh] shutdown returned: ${err.message}`);
-        else log.info("[ssh] triggered poweroff on worker-ai");
-      });
-    }
-
     setInterval(async () => {
-      if (!isScaledUp || lastRequestAt === 0) return;
-      if (Date.now() - lastRequestAt > IDLE_TIMEOUT_MS) {
-        log.info("[idle] timeout reached, scaling to zero and powering off");
-        await setReplicas(0);
-        setTimeout(shutdownWorker, 5000);
+      if (idleCheckRunning) return;
+      idleCheckRunning = true;
+      try {
+        const replicas = await getReplicas();
+        if (replicas === 0) {
+          lastActivityAt = 0;
+          return;
+        }
+
+        if (activeRequests > 0 || wakingPromise) {
+          lastActivityAt = Date.now();
+          return;
+        }
+
+        if (await isLlamaStarting()) {
+          lastActivityAt = Date.now();
+          log.info("[idle] llama-server is pulling image or loading model, deferring scale-down");
+          return;
+        }
+
+        if (lastActivityAt === 0) {
+          lastActivityAt = Date.now();
+          log.info("[idle] detected running llama-server after startup, starting idle timer");
+          return;
+        }
+
+        if (Date.now() - lastActivityAt >= IDLE_TIMEOUT_MS) {
+          log.info("[idle] timeout reached, scaling llama-server to 0 (node shutdown handled by ai-worker-watcher)");
+          await setReplicas(0);
+          lastActivityAt = 0;
+        }
+      } catch (err) {
+        log.error(`[idle] check failed: ${err.message}`);
+      } finally {
+        idleCheckRunning = false;
       }
     }, 30_000);
 
@@ -170,14 +250,24 @@ data:
         }));
       }
 
-      lastRequestAt = Date.now();
+      activeRequests += 1;
+      lastActivityAt = Date.now();
+      let released = false;
+      const release = () => {
+        if (released) return;
+        released = true;
+        activeRequests = Math.max(0, activeRequests - 1);
+        lastActivityAt = Date.now();
+      };
+      res.on("finish", release);
+      res.on("close", release);
 
       const ready = await ensureAwake();
       if (!ready) {
         res.writeHead(504, { "Content-Type": "application/json" });
         return res.end(JSON.stringify({ error: "worker-ai wake timeout" }));
       }
-      lastRequestAt = Date.now();
+      lastActivityAt = Date.now();
       const proxyReq = http.request({
         hostname: UPSTREAM_HOST,
         port: UPSTREAM_PORT,
@@ -189,7 +279,7 @@ data:
         proxyRes.pipe(res, { end: true });
       });
       proxyReq.on("error", (err) => {
-        res.writeHead(502);
+        if (!res.headersSent) res.writeHead(502);
         res.end(err.message);
       });
       req.pipe(proxyReq, { end: true });
@@ -220,12 +310,10 @@ spec:
       containers:
         - name: proxy
           image: node:22-alpine
-          command: ["sh", "-c", "apk add --no-cache openssh-client && node /app/server.js"]
+          command: ["node", "/app/server.js"]
           env:
             - name: BROADCAST_IP
               value: "192.168.1.255"
-            - name: WORKER_AI_IP
-              value: "192.168.1.6"
             - name: IDLE_TIMEOUT_MIN
               value: "15"
             - name: WAKE_TIMEOUT_SEC

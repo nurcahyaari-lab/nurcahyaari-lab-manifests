@@ -20,8 +20,8 @@ spec:
       dnsPolicy: ClusterFirstWithHostNet
       containers:
         - name: watcher
-          image: node:26-slim
-          command: ["node", "/app/watcher.js"]
+          image: node:22-alpine
+          command: ["sh", "-c", "apk add --no-cache openssh-client && node /app/watcher.js"]
           env:
             - name: TARGET_NODE
               value: "k8s-worker-ai"
@@ -29,6 +29,16 @@ spec:
               value: "192.168.1.255"
             - name: COOLDOWN_SECONDS
               value: "180"
+            - name: WORKER_AI_IP
+              value: "192.168.1.6"
+            - name: SSH_USER
+              value: "root"
+            - name: IDLE_SHUTDOWN_MINUTES
+              value: "20"
+            - name: GRACE_MINUTES
+              value: "5"
+            - name: CHECK_INTERVAL_SECONDS
+              value: "30"
           envFrom:
             - secretRef:
                 name: ai-worker-watcher-secret
@@ -36,7 +46,15 @@ spec:
             - name: script
               mountPath: /app
               readOnly: true
+            - name: ssh-key
+              mountPath: /ssh
+              readOnly: true
       volumes:
         - name: script
           configMap:
             name: ai-worker-watcher-script
+        - name: ssh-key
+          secret:
+            secretName: ai-worker-watcher-ssh
+            defaultMode: 0400
+            optional: true
