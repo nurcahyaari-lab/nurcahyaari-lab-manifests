@@ -66,8 +66,10 @@ data:
 
     let lastActivityAt = 0;
     let activeRequests = 0;
+    let lastWakeAt = 0;
     let wakingPromise = null;
     let idleCheckRunning = false;
+    const WOL_COOLDOWN_MS = 60_000;
 
     function sendWoL(mac, broadcastIp) {
       if (!mac) return;
@@ -139,12 +141,12 @@ data:
       log.info(`[k8s] set llama-server replicas=${replicas} (HTTP ${statusCode}) ${statusCode >= 400 ? JSON.stringify(data) : ""}`);
     }
 
-    async function isLlamaStarting() {
+    async function getLlamaPodState() {
       const { statusCode, data } = await k8sRequest(
         "GET",
         "/api/v1/namespaces/llama-server/pods?labelSelector=app%3Dllama-server"
       );
-      if (statusCode !== 200 || !Array.isArray(data?.items)) return false;
+      if (statusCode !== 200 || !Array.isArray(data?.items)) return "none";
 
       for (const pod of data.items) {
         if (pod.metadata?.deletionTimestamp) continue;
@@ -158,13 +160,89 @@ data:
         );
         if (hasTerminalError) continue;
 
-        if (phase === "Pending") return true;
+        if (phase === "Pending") return "pending";
         if (phase === "Running") {
           const allReady = statuses.length > 0 && statuses.every((s) => s.ready === true);
-          if (!allReady) return true;
+          return allReady ? "ready" : "loading";
         }
       }
-      return false;
+      return "none";
+    }
+
+    async function isLlamaStarting() {
+      const state = await getLlamaPodState();
+      return state === "pending" || state === "loading";
+    }
+
+    async function getStartupMessage() {
+      try {
+        const state = await getLlamaPodState();
+        if (state === "pending") {
+          return "The AI system is starting up (waking GPU node / pulling container image). Please send your message again in a moment.";
+        }
+        if (state === "loading") {
+          return "The AI system is starting up (downloading or loading the model into GPU memory). Please send your message again in a moment.";
+        }
+      } catch (err) {
+        log.warn(`[startup] could not inspect pod state: ${err.message}`);
+      }
+      return "The AI system is starting up (waking GPU node). Please send your message again in a moment.";
+    }
+
+    function readJsonBody(req) {
+      return new Promise((resolve) => {
+        let raw = "";
+        req.on("data", (chunk) => {
+          if (raw.length < 1_000_000) raw += chunk;
+        });
+        req.on("end", () => {
+          try { resolve(raw ? JSON.parse(raw) : {}); } catch { resolve({}); }
+        });
+        req.on("error", () => resolve({}));
+      });
+    }
+
+    function sendStartingReply(res, { stream, model, message }) {
+      const created = Math.floor(Date.now() / 1000);
+      const id = `chatcmpl-starting-${created}`;
+
+      if (stream) {
+        res.writeHead(200, {
+          "Content-Type": "text/event-stream",
+          "Cache-Control": "no-cache",
+          Connection: "keep-alive",
+        });
+        res.write(`data: ${JSON.stringify({
+          id,
+          object: "chat.completion.chunk",
+          created,
+          model,
+          choices: [{ index: 0, delta: { role: "assistant", content: message }, finish_reason: null }],
+        })}\n\n`);
+        res.write(`data: ${JSON.stringify({
+          id,
+          object: "chat.completion.chunk",
+          created,
+          model,
+          choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
+        })}\n\n`);
+        res.end("data: [DONE]\n\n");
+        return;
+      }
+
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({
+        id,
+        object: "chat.completion",
+        created,
+        model,
+        choices: [{
+          index: 0,
+          message: { role: "assistant", content: message },
+          finish_reason: "stop",
+        }],
+        usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
+      }));
     }
 
     function checkHealth() {
@@ -178,20 +256,23 @@ data:
       });
     }
 
-    async function ensureAwake() {
-      if (await checkHealth()) return true;
-      if (wakingPromise) return wakingPromise;
+    function triggerWake() {
+      if (wakingPromise) return;
       wakingPromise = (async () => {
-        sendWoL(MAC, BROADCAST_IP);
-        await setReplicas(1);
-        const deadline = Date.now() + WAKE_TIMEOUT_MS;
-        while (Date.now() < deadline) {
-          if (await checkHealth()) return true;
-          await new Promise((r) => setTimeout(r, 3000));
+        try {
+          const now = Date.now();
+          if (now - lastWakeAt >= WOL_COOLDOWN_MS) {
+            sendWoL(MAC, BROADCAST_IP);
+            lastWakeAt = now;
+          }
+          const replicas = await getReplicas();
+          if (replicas === 0) {
+            await setReplicas(1);
+          }
+        } catch (err) {
+          log.error(`[wake] failed to trigger wake: ${err.message}`);
         }
-        return false;
       })().finally(() => { wakingPromise = null; });
-      return wakingPromise;
     }
 
     setInterval(async () => {
@@ -262,10 +343,20 @@ data:
       res.on("finish", release);
       res.on("close", release);
 
-      const ready = await ensureAwake();
-      if (!ready) {
-        res.writeHead(504, { "Content-Type": "application/json" });
-        return res.end(JSON.stringify({ error: "worker-ai wake timeout" }));
+      const healthy = await checkHealth();
+      if (!healthy) {
+        triggerWake();
+        const message = await getStartupMessage();
+        if (req.method === "POST" && pathname === "/v1/chat/completions") {
+          const body = await readJsonBody(req);
+          return sendStartingReply(res, {
+            stream: Boolean(body?.stream),
+            model: body?.model || "default",
+            message,
+          });
+        }
+        res.writeHead(503, { "Content-Type": "application/json" });
+        return res.end(JSON.stringify({ error: { message } }));
       }
       lastActivityAt = Date.now();
       const proxyReq = http.request({
