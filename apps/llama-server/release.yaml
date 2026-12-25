@@ -3,10 +3,6 @@ kind: Deployment
 metadata:
   name: llama-server
   namespace: llama-server
-  annotations:
-    prometheus.io/scrape: "true"
-    prometheus.io/port: "11434"
-    prometheus.io/path: "/metrics"
 spec:
   selector:
     matchLabels:
@@ -15,6 +11,10 @@ spec:
     metadata:
       labels:
         app: llama-server
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8080"
+        prometheus.io/path: "/metrics"
     spec:
       tolerations:
         - effect: NoSchedule
@@ -31,6 +31,7 @@ spec:
             - "0.0.0.0"
             - "--port"
             - "8080"
+            - "--metrics"
           env:
             - name: LLAMA_CACHE
               value: "/models"

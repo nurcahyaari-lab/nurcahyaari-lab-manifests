@@ -2,7 +2,7 @@ apiVersion: source.toolkit.fluxcd.io/v1
 kind: HelmRepository
 metadata:
   name: nvidia-k8s-device-plugin
-  namespace: nvidia-device-plugin
+  namespace: nvidia
 spec:
   interval: 24h
   url: https://nvidia.github.io/k8s-device-plugin
@@ -11,7 +11,7 @@ apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
 metadata:
   name: nvidia-k8s-device-plugin
-  namespace: nvidia-device-plugin
+  namespace: nvidia
 spec:
   interval: 30m
   chart:

@@ -22,7 +22,7 @@ spec:
         - name: node-exporter
           image: quay.io/prometheus/node-exporter:v1.13.1
           args:
-            - --path.rootfs=/hosts
+            - --path.rootfs=/host
             - --web.listen-address=:9200
           ports:
             - name: metrics
