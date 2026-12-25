@@ -8,7 +8,6 @@ metadata:
     prometheus.io/port: "11434"
     prometheus.io/path: "/metrics"
 spec:
-  replicas: 0
   selector:
     matchLabels:
       app: llama-server
