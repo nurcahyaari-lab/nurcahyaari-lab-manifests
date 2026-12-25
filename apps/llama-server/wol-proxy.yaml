@@ -32,6 +32,29 @@ roleRef:
   name: llama-scaler
   apiGroup: rbac.authorization.k8s.io
 ---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: wol-proxy-node-reader
+rules:
+  - apiGroups: [""]
+    resources: ["nodes"]
+    resourceNames: ["k8s-worker-ai"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: wol-proxy-node-reader
+subjects:
+  - kind: ServiceAccount
+    name: wol-proxy
+    namespace: llama-server
+roleRef:
+  kind: ClusterRole
+  name: wol-proxy-node-reader
+  apiGroup: rbac.authorization.k8s.io
+---
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -50,6 +73,7 @@ data:
     const fs = require("fs");
 
     const MAC = process.env.TARGET_MAC;
+    const TARGET_NODE = process.env.TARGET_NODE || "k8s-worker-ai";
     const BROADCAST_IP = process.env.BROADCAST_IP || "192.168.1.255";
     const UPSTREAM_HOST = process.env.UPSTREAM_HOST || "llama-server.llama-server.svc.cluster.local";
     const UPSTREAM_PORT = Number(process.env.UPSTREAM_PORT || 8080);
@@ -256,12 +280,23 @@ data:
       });
     }
 
+    async function isAiNodeReady() {
+      const { statusCode, data } = await k8sRequest(
+        "GET",
+        `/api/v1/nodes/${encodeURIComponent(TARGET_NODE)}`
+      );
+      if (statusCode !== 200) return false;
+      const conditions = data?.status?.conditions || [];
+      return conditions.some((c) => c.type === "Ready" && c.status === "True");
+    }
+
     function triggerWake() {
       if (wakingPromise) return;
       wakingPromise = (async () => {
         try {
+          const nodeReady = await isAiNodeReady();
           const now = Date.now();
-          if (now - lastWakeAt >= WOL_COOLDOWN_MS) {
+          if (!nodeReady && now - lastWakeAt >= WOL_COOLDOWN_MS) {
             sendWoL(MAC, BROADCAST_IP);
             lastWakeAt = now;
           }
@@ -403,6 +438,8 @@ spec:
           image: node:22-alpine
           command: ["node", "/app/server.js"]
           env:
+            - name: TARGET_NODE
+              value: "k8s-worker-ai"
             - name: BROADCAST_IP
               value: "192.168.1.255"
             - name: IDLE_TIMEOUT_MIN
