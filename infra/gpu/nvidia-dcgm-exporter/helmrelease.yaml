@@ -19,8 +19,7 @@ spec:
       chart: dcgm-exporter
       sourceRef:
         kind: HelmRepository
-        name: nvidia-dcgm
-        namespace: flux-system
+        name: nvidia-dcgm-exporter
   values:
     tolerations:
       - effect: NoSchedule
