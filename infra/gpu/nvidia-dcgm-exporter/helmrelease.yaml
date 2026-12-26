@@ -21,6 +21,8 @@ spec:
         kind: HelmRepository
         name: nvidia-dcgm-exporter
   values:
+    serviceMonitor:
+      enabled: false
     tolerations:
       - effect: NoSchedule
         key: role.nurcahyaari.lab/gpu-node
