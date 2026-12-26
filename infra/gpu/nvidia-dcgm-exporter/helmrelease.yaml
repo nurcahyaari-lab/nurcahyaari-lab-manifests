@@ -20,6 +20,7 @@ spec:
       sourceRef:
         kind: HelmRepository
         name: nvidia-dcgm
+        namespace: flux-system
   values:
     tolerations:
       - effect: NoSchedule
