@@ -79,6 +79,8 @@ data:
     const UPSTREAM_PORT = Number(process.env.UPSTREAM_PORT || 8080);
     const IDLE_TIMEOUT_MS = Number(process.env.IDLE_TIMEOUT_MIN || 15) * 60 * 1000;
     const WAKE_TIMEOUT_MS = Number(process.env.WAKE_TIMEOUT_SEC || 180) * 1000;
+    const TELEGRAM_BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN;
+    const TELEGRAM_CHAT_ID = process.env.TELEGRAM_CHAT_ID;
 
     const TERMINAL_WAITING_REASONS = new Set([
       "CrashLoopBackOff",
@@ -92,6 +94,7 @@ data:
     let activeRequests = 0;
     let lastWakeAt = 0;
     let wakingPromise = null;
+    let readyNotifyPromise = null;
     let idleCheckRunning = false;
     const WOL_COOLDOWN_MS = 60_000;
 
@@ -290,7 +293,59 @@ data:
       return conditions.some((c) => c.type === "Ready" && c.status === "True");
     }
 
+    function sleep(ms) {
+      return new Promise((resolve) => setTimeout(resolve, ms));
+    }
+
+    async function sendTelegram(text) {
+      if (!TELEGRAM_BOT_TOKEN || !TELEGRAM_CHAT_ID) return;
+      try {
+        const res = await fetch(`https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            chat_id: TELEGRAM_CHAT_ID,
+            text,
+          }),
+          signal: AbortSignal.timeout(10_000),
+        });
+        if (!res.ok) {
+          const body = await res.text().catch(() => "");
+          log.warn(`[telegram] sendMessage failed (HTTP ${res.status}): ${body}`);
+        } else {
+          log.info("[telegram] notification sent");
+        }
+      } catch (err) {
+        log.error(`[telegram] failed to send notification: ${err.message}`);
+      }
+    }
+
+    function watchUntilReadyAndNotify() {
+      if (readyNotifyPromise) return;
+      const startedAt = Date.now();
+      readyNotifyPromise = (async () => {
+        try {
+          const deadline = startedAt + WAKE_TIMEOUT_MS;
+          while (Date.now() < deadline) {
+            await sleep(3_000);
+            if (await checkHealth()) {
+              const elapsedSec = Math.round((Date.now() - startedAt) / 1000);
+              log.info(`[ready] llama-server became ready in ${elapsedSec}s`);
+              await sendTelegram(`✅ llama-server is ready (${elapsedSec}s). You can send your chat in Open WebUI now.`);
+              return;
+            }
+          }
+          const timeoutSec = Math.round(WAKE_TIMEOUT_MS / 1000);
+          log.warn(`[ready] llama-server did not become ready within ${timeoutSec}s`);
+          await sendTelegram(`⚠️ llama-server did not become ready within ${timeoutSec}s.`);
+        } catch (err) {
+          log.error(`[ready] readiness watcher failed: ${err.message}`);
+        }
+      })().finally(() => { readyNotifyPromise = null; });
+    }
+
     function triggerWake() {
+      watchUntilReadyAndNotify();
       if (wakingPromise) return;
       wakingPromise = (async () => {
         try {
@@ -315,30 +370,31 @@ data:
       idleCheckRunning = true;
       try {
         const replicas = await getReplicas();
+        const currentTime = Date.now();
         if (replicas === 0) {
           lastActivityAt = 0;
           return;
         }
 
-        if (activeRequests > 0 || wakingPromise) {
-          lastActivityAt = Date.now();
+        if (activeRequests > 0 || wakingPromise || readyNotifyPromise) {
+          lastActivityAt = currentTime;
           return;
         }
 
         if (await isLlamaStarting()) {
-          lastActivityAt = Date.now();
+          lastActivityAt = currentTime;
           log.info("[idle] llama-server is pulling image or loading model, deferring scale-down");
           return;
         }
 
         if (lastActivityAt === 0) {
-          lastActivityAt = Date.now();
+          lastActivityAt = currentTime;
           log.info("[idle] detected running llama-server after startup, starting idle timer");
           return;
         }
 
-        if (Date.now() - lastActivityAt >= IDLE_TIMEOUT_MS) {
-          log.info("[idle] timeout reached, scaling llama-server to 0 (node shutdown handled by ai-worker-watcher)");
+        if (currentTime - lastActivityAt >= IDLE_TIMEOUT_MS) {
+          log.info(`[idle] after running for ${new Date(currentTime - lastActivityAt).toISOString()}.timeout reached, scaling llama-server to 0 (node shutdown handled by ai-worker-watcher)`);
           await setReplicas(0);
           lastActivityAt = 0;
         }
@@ -352,7 +408,6 @@ data:
     const server = http.createServer(async (req, res) => {
       const pathname = new URL(req.url, "http://localhost").pathname.replace(/\/+$/, "");
 
-      // Do not wake the GPU PC for healthchecks/favicon probes
       if (pathname === "/healthz") {
         res.writeHead(200);
         return res.end("ok");

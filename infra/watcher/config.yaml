@@ -25,7 +25,7 @@ data:
     const WORKER_AI_IP = process.env.WORKER_AI_IP || "";
     const SSH_USER = process.env.SSH_USER || "root";
     const SSH_KEY_PATH = process.env.SSH_KEY_PATH || "/ssh/id_ed25519";
-    const IDLE_SHUTDOWN_MINUTES = Number(process.env.IDLE_SHUTDOWN_MINUTES || 20);
+    const IDLE_SHUTDOWN_MINUTES = Number(process.env.IDLE_SHUTDOWN_MINUTES || 10);
     const IDLE_SHUTDOWN_MS = IDLE_SHUTDOWN_MINUTES * 60 * 1000;
     const GRACE_MINUTES = Number(process.env.GRACE_MINUTES || 5);
     const GRACE_MS = GRACE_MINUTES * 60 * 1000;
