@@ -8,6 +8,13 @@ spec:
     - host: llama-server.nurcahyaari.lab.internal
       http:
         paths:
+          - path: /wake
+            pathType: Prefix
+            backend:
+              service:
+                name: llama-proxy
+                port:
+                  number: 8000
           - path: /
             pathType: Prefix
             backend:

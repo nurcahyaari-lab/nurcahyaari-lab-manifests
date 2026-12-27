@@ -413,6 +413,19 @@ data:
         return res.end("ok");
       }
 
+      if ((req.method === "POST" || req.method === "GET") && pathname === "/wake") {
+        lastActivityAt = Date.now();
+        const healthy = await checkHealth();
+        if (healthy) {
+          res.writeHead(200, { "Content-Type": "application/json" });
+          return res.end(JSON.stringify({ status: "ready", message: "llama-server is already ready." }));
+        }
+        triggerWake();
+        const message = await getStartupMessage();
+        res.writeHead(202, { "Content-Type": "application/json" });
+        return res.end(JSON.stringify({ status: "waking", message }));
+      }
+
       if (req.method === "GET" && pathname === "/v1/models") {
         res.writeHead(200, { "Content-Type": "application/json" });
         return res.end(JSON.stringify({
@@ -475,6 +488,8 @@ metadata:
   namespace: llama-server
 spec:
   replicas: 1
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app: wol-proxy
