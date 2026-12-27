@@ -7,3 +7,4 @@ resources:
   - release.yaml
   - service.yaml
   - wol-proxy.yaml
+  - ingress.yaml
