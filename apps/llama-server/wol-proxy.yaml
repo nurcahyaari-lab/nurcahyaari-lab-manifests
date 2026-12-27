@@ -439,8 +439,10 @@ data:
         }
 
         if (currentTime - lastActivityAt >= IDLE_TIMEOUT_MS) {
-          log.info(`[idle] after running for ${new Date(currentTime - lastActivityAt).toISOString()}.timeout reached, scaling llama-server to 0 (node shutdown handled by ai-worker-watcher)`);
+          const idleMin = Math.round((currentTime - lastActivityAt) / 60_000);
+          log.info(`[idle] no requests for ${idleMin}m, scaling llama-server to 0 (node shutdown handled by ai-worker-watcher)`);
           await setReplicas(0);
+          await sendTelegram(`😴 llama-server has been idle for ${idleMin}m and is scaling down to 0.`);
           lastActivityAt = 0;
         }
       } catch (err) {
